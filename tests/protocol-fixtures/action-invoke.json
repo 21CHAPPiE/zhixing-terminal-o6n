@@ -1,0 +1,25 @@
+{
+  "version": "1.0.0",
+  "type": "action.invoke",
+  "requestId": "req-fixture-001",
+  "correlationId": "corr-fixture-001",
+  "conversationId": "conv-fixture-001",
+  "idempotencyKey": "idem-fixture-999",
+  "sessionId": "sess-fixture-888",
+  "clientId": "java-client-test",
+  "seq": 42,
+  "timestamp": 1771578000000,
+  "payload": {
+    "taskId": "task-forecast-xuefeng-001",
+    "conversationId": "conv-fixture-001",
+    "rootTaskId": "task-forecast-xuefeng-001",
+    "parentTaskId": null,
+    "revision": 1,
+    "idempotencyKey": "idem-fixture-999",
+    "actionName": "reservoir.getStatus",
+    "arguments": {
+      "reservoirId": "xuefeng"
+    },
+    "undoToken": null
+  }
+}

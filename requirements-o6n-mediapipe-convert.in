@@ -1,0 +1,9 @@
+# Isolated ARM64 CPU conversion experiment; never sync into project .venv.
+# tensorflow 2.15.1 delegates to tensorflow-cpu-aws on Linux aarch64.
+tensorflow==2.15.1
+tf2onnx==1.16.1
+tflite-runtime==2.14.0
+onnx==1.17.0
+onnxruntime==1.20.1
+numpy==1.26.4
+opencv-python-headless==4.10.0.84

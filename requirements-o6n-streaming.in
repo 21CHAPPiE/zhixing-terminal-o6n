@@ -1,0 +1,8 @@
+# Isolated CPU streaming service; never sync into the existing speech/NPU venvs.
+sherpa-onnx==2.0.0
+numpy==1.26.4
+scipy==1.11.4
+soundfile==0.13.1
+soxr==1.1.0
+websockets==13.1
+opencc-python-reimplemented==0.1.7

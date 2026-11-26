@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<title>HydroPet 贴片位置校准</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: #1a1a2e; color: #e0e0e0; font-family: monospace; display: flex; gap: 24px; padding: 24px; min-height: 100vh; }
+
+#stage {
+  position: relative;
+  flex-shrink: 0;
+  width: 443px;
+  height: 443px;
+  outline: 1px solid #444;
+}
+#base-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  user-select: none;
+  pointer-events: none;
+}
+
+.patch {
+  position: absolute;
+  cursor: move;
+  border: 2px solid;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+.patch video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  pointer-events: none;
+}
+.patch .label {
+  position: absolute;
+  top: 0; left: 0;
+  font-size: 10px;
+  padding: 1px 4px;
+  opacity: 0.85;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.patch .handle {
+  position: absolute;
+  width: 10px; height: 10px;
+  background: white;
+  border: 1px solid #333;
+  cursor: nwse-resize;
+}
+.handle.br { bottom: -1px; right: -1px; }
+.handle.bl { bottom: -1px; left: -1px; cursor: nesw-resize; }
+.handle.tr { top: -1px; right: -1px; cursor: nesw-resize; }
+.handle.tl { top: -1px; left: -1px; cursor: nwse-resize; }
+
+#eye-patch   { border-color: #4af; }
+#eye-patch   .label { background: #4af; color: #000; }
+#mouth-patch { border-color: #f64; }
+#mouth-patch .label { background: #f64; color: #000; }
+
+#panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 280px;
+}
+h2 { font-size: 15px; color: #aef; margin-bottom: 4px; border-bottom: 1px solid #333; padding-bottom: 4px; }
+
+.info-box { background: #12122a; border: 1px solid #333; border-radius: 6px; padding: 12px; }
+.info-box h3 { font-size: 12px; margin-bottom: 8px; }
+#eye-patch   + * { --c: #4af; }
+.val-row { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
+.val-row label { width: 55px; font-size: 12px; opacity: 0.6; }
+.val-row input[type=number] {
+  width: 70px; background: #1e1e3a; border: 1px solid #444; color: #eee;
+  padding: 2px 6px; border-radius: 4px; font-size: 13px; font-family: monospace;
+}
+
+.keys-hint { font-size: 11px; opacity: 0.5; line-height: 1.6; }
+
+pre#css-out {
+  background: #0d0d1f; border: 1px solid #333; border-radius: 6px;
+  padding: 12px; font-size: 11px; line-height: 1.7;
+  overflow-x: auto; white-space: pre;
+  color: #8fe;
+  flex: 1;
+}
+button {
+  padding: 8px 18px; background: #2a5; color: white;
+  border: none; border-radius: 5px; cursor: pointer; font-size: 13px;
+}
+button:active { background: #1a4; }
+
+.toggle-row { display: flex; gap: 10px; flex-wrap: wrap; }
+.toggle-row label { font-size: 12px; display: flex; align-items: center; gap: 5px; cursor: pointer; }
+</style>
+</head>
+<body>
+
+<div id="stage">
+  <img id="base-img" src="idle.png" draggable="false" />
+
+  <div class="patch" id="eye-patch"
+       style="left:145px;top:145px;width:195px;height:50px;">
+    <video src="eye_blink.webm" autoplay loop muted playsinline></video>
+    <div class="label">EYE</div>
+    <div class="handle br" data-dir="br"></div>
+    <div class="handle bl" data-dir="bl"></div>
+    <div class="handle tr" data-dir="tr"></div>
+    <div class="handle tl" data-dir="tl"></div>
+  </div>
+
+  <div class="patch" id="mouth-patch"
+       style="left:195px;top:218px;width:115px;height:50px;">
+    <video src="mouth_talk.webm" autoplay loop muted playsinline></video>
+    <div class="label">MOUTH</div>
+    <div class="handle br" data-dir="br"></div>
+    <div class="handle bl" data-dir="bl"></div>
+    <div class="handle tr" data-dir="tr"></div>
+    <div class="handle tl" data-dir="tl"></div>
+  </div>
+</div>
+
+<div id="panel">
+  <h2>HydroPet 贴片位置校准</h2>
+
+  <div class="info-box">
+    <h3 style="color:#4af">👁 眼睛贴片（蓝框）— 选中后可用方向键微调</h3>
+    <div class="val-row"><label>left</label><input type="number" id="eye-l" step="1"><span style="font-size:11px;opacity:.5">px</span></div>
+    <div class="val-row"><label>top</label> <input type="number" id="eye-t" step="1"><span style="font-size:11px;opacity:.5">px</span></div>
+    <div class="val-row"><label>width</label><input type="number" id="eye-w" step="1"><span style="font-size:11px;opacity:.5">px</span></div>
+    <div class="val-row"><label>height</label><input type="number" id="eye-h" step="1"><span style="font-size:11px;opacity:.5">px</span></div>
+  </div>
+
+  <div class="info-box">
+    <h3 style="color:#f64">👄 嘴巴贴片（橙框）</h3>
+    <div class="val-row"><label>left</label><input type="number" id="mouth-l" step="1"><span style="font-size:11px;opacity:.5">px</span></div>
+    <div class="val-row"><label>top</label> <input type="number" id="mouth-t" step="1"><span style="font-size:11px;opacity:.5">px</span></div>
+    <div class="val-row"><label>width</label><input type="number" id="mouth-w" step="1"><span style="font-size:11px;opacity:.5">px</span></div>
+    <div class="val-row"><label>height</label><input type="number" id="mouth-h" step="1"><span style="font-size:11px;opacity:.5">px</span></div>
+  </div>
+
+  <div class="info-box keys-hint">
+    <b>操作说明</b><br>
+    • 拖动框体移动位置<br>
+    • 拖动角点调整大小<br>
+    • 点击框体后方向键微调（1px）<br>
+    • Shift+方向键微调（5px）<br>
+    • 修改上方数字输入框直接定位
+  </div>
+
+  <div class="info-box" style="background:#1a2a0a;border-color:#4a8;">
+    <h3 style="color:#8f8;margin-bottom:8px">📐 校准步骤</h3>
+    <div style="font-size:12px;line-height:1.8;opacity:.85">
+      1. 先勾选<b>「透视模式」</b>——视频变透明，能看到底图<br>
+      2. 拖动<b>角点</b>缩小框，只框住眼睛/嘴唇本体<br>
+      3. 拖动<b>框体</b>（或方向键）对齐位置<br>
+      4. 取消透视模式确认效果<br>
+      5. 点<b>「重新生成视频」</b>用新坐标重做贴片
+    </div>
+  </div>
+
+  <div class="toggle-row">
+    <label><input type="checkbox" id="xray" checked> 🔍 透视模式（框选时用）</label>
+    <label><input type="checkbox" id="show-grid">  格子</label>
+  </div>
+
+  <pre id="css-out"></pre>
+  <div style="display:flex;gap:10px;flex-wrap:wrap">
+    <button onclick="copyCss()">📋 复制 CSS</button>
+    <button onclick="regenVideos()" style="background:#55a">🎬 重新生成视频</button>
+  </div>
+  <div id="regen-status" style="font-size:12px;margin-top:6px;color:#8f8;display:none"></div>
+</div>
+
+<script>
+const STAGE = 443
+
+function pct(px) { return (px / STAGE * 100).toFixed(2) }
+
+const patches = {
+  eye:   document.getElementById('eye-patch'),
+  mouth: document.getElementById('mouth-patch'),
+}
+const inputs = {
+  eye:   { l: document.getElementById('eye-l'),   t: document.getElementById('eye-t'),   w: document.getElementById('eye-w'),   h: document.getElementById('eye-h') },
+  mouth: { l: document.getElementById('mouth-l'), t: document.getElementById('mouth-t'), w: document.getElementById('mouth-w'), h: document.getElementById('mouth-h') },
+}
+
+function getRect(id) {
+  const el = patches[id]
+  return {
+    l: parseInt(el.style.left),
+    t: parseInt(el.style.top),
+    w: parseInt(el.style.width),
+    h: parseInt(el.style.height),
+  }
+}
+function setRect(id, r) {
+  const el = patches[id]
+  r.l = Math.max(0, Math.min(STAGE - r.w, r.l))
+  r.t = Math.max(0, Math.min(STAGE - r.h, r.t))
+  r.w = Math.max(10, r.w)
+  r.h = Math.max(10, r.h)
+  el.style.left   = r.l + 'px'
+  el.style.top    = r.t + 'px'
+  el.style.width  = r.w + 'px'
+  el.style.height = r.h + 'px'
+  inputs[id].l.value = r.l
+  inputs[id].t.value = r.t
+  inputs[id].w.value = r.w
+  inputs[id].h.value = r.h
+  updateCss()
+}
+
+// init inputs
+;['eye','mouth'].forEach(id => {
+  const r = getRect(id)
+  inputs[id].l.value = r.l
+  inputs[id].t.value = r.t
+  inputs[id].w.value = r.w
+  inputs[id].h.value = r.h
+  Object.entries(inputs[id]).forEach(([k,inp]) => {
+    inp.addEventListener('change', () => {
+      const cur = getRect(id)
+      cur[k] = parseInt(inp.value) || 0
+      setRect(id, cur)
+    })
+  })
+})
+
+// drag move
+let dragging = null, dragId = null, ox = 0, oy = 0
+let resizing = null, resizeId = null, resizeDir = '', rx0=0,ry0=0,rl0=0,rt0=0,rw0=0,rh0=0
+let selectedId = null
+
+;['eye','mouth'].forEach(id => {
+  const el = patches[id]
+  el.addEventListener('mousedown', e => {
+    if (e.target.classList.contains('handle')) return
+    selectedId = id
+    el.style.zIndex = 10
+    ;['eye','mouth'].forEach(other => { if (other !== id) patches[other].style.zIndex = 1 })
+    const r = getRect(id)
+    dragging = el
+    dragId = id
+    ox = e.clientX - r.l
+    oy = e.clientY - r.t
+    e.preventDefault()
+  })
+  el.querySelectorAll('.handle').forEach(h => {
+    h.addEventListener('mousedown', e => {
+      selectedId = id
+      const r = getRect(id)
+      resizing = el; resizeId = id; resizeDir = h.dataset.dir
+      rx0 = e.clientX; ry0 = e.clientY
+      rl0 = r.l; rt0 = r.t; rw0 = r.w; rh0 = r.h
+      e.preventDefault(); e.stopPropagation()
+    })
+  })
+})
+
+document.addEventListener('mousemove', e => {
+  if (dragging) {
+    const r = getRect(dragId)
+    setRect(dragId, { l: e.clientX - ox, t: e.clientY - oy, w: r.w, h: r.h })
+  }
+  if (resizing) {
+    const dx = e.clientX - rx0, dy = e.clientY - ry0
+    let {l,t,w,h} = {l:rl0,t:rt0,w:rw0,h:rh0}
+    if (resizeDir.includes('r')) w = rw0 + dx
+    if (resizeDir.includes('b')) h = rh0 + dy
+    if (resizeDir.includes('l')) { l = rl0 + dx; w = rw0 - dx }
+    if (resizeDir.includes('t')) { t = rt0 + dy; h = rh0 - dy }
+    setRect(resizeId, {l,t,w,h})
+  }
+})
+document.addEventListener('mouseup', () => { dragging = null; resizing = null })
+
+// keyboard nudge
+document.addEventListener('keydown', e => {
+  if (!selectedId) return
+  const step = e.shiftKey ? 5 : 1
+  const r = getRect(selectedId)
+  if (e.key === 'ArrowLeft')  { r.l -= step; setRect(selectedId, r); e.preventDefault() }
+  if (e.key === 'ArrowRight') { r.l += step; setRect(selectedId, r); e.preventDefault() }
+  if (e.key === 'ArrowUp')    { r.t -= step; setRect(selectedId, r); e.preventDefault() }
+  if (e.key === 'ArrowDown')  { r.t += step; setRect(selectedId, r); e.preventDefault() }
+})
+
+// grid overlay
+const gridCanvas = document.createElement('canvas')
+gridCanvas.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;display:none'
+gridCanvas.width = gridCanvas.height = STAGE
+const gctx = gridCanvas.getContext('2d')
+document.getElementById('stage').appendChild(gridCanvas)
+for (let x=0; x<=STAGE; x+=20) {
+  gctx.strokeStyle = x%100===0 ? 'rgba(255,220,0,0.5)' : 'rgba(255,255,255,0.15)'
+  gctx.lineWidth = 1; gctx.beginPath(); gctx.moveTo(x,0); gctx.lineTo(x,STAGE); gctx.stroke()
+  if (x%40===0) { gctx.fillStyle='rgba(255,220,0,0.8)'; gctx.font='10px monospace'; gctx.fillText(x,x+2,12) }
+}
+for (let y=0; y<=STAGE; y+=20) {
+  gctx.strokeStyle = y%100===0 ? 'rgba(255,220,0,0.5)' : 'rgba(255,255,255,0.15)'
+  gctx.lineWidth = 1; gctx.beginPath(); gctx.moveTo(0,y); gctx.lineTo(STAGE,y); gctx.stroke()
+  if (y%40===0) { gctx.fillStyle='rgba(255,220,0,0.8)'; gctx.font='10px monospace'; gctx.fillText(y,2,y+12) }
+}
+document.getElementById('show-grid').addEventListener('change', e => {
+  gridCanvas.style.display = e.target.checked ? 'block' : 'none'
+})
+
+// 透视模式：视频透明度 0，框变半透明填色，能看到底图
+function applyXray(on) {
+  ;['eye','mouth'].forEach(id => {
+    const el = patches[id]
+    const video = el.querySelector('video')
+    if (on) {
+      video.style.opacity = '0'
+      el.style.background = id === 'eye' ? 'rgba(68,170,255,0.18)' : 'rgba(255,100,60,0.18)'
+    } else {
+      video.style.opacity = '1'
+      el.style.background = 'transparent'
+    }
+  })
+}
+applyXray(true)  // 默认透视
+document.getElementById('xray').addEventListener('change', e => applyXray(e.target.checked))
+
+// 重新生成视频：把当前坐标写入临时文件，调后端脚本
+async function regenVideos() {
+  const e = getRect('eye'), m = getRect('mouth')
+  const status = document.getElementById('regen-status')
+  status.style.display = 'block'
+  status.style.color = '#ff8'
+  status.textContent = '⏳ 正在重新生成视频，约 10 秒…'
+  try {
+    const resp = await fetch('/regen', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({
+        eye:   [e.l, e.t, e.l+e.w, e.t+e.h],
+        mouth: [m.l, m.t, m.l+m.w, m.t+m.h],
+      })
+    })
+    if (resp.ok) {
+      const j = await resp.json()
+      status.style.color = '#8f8'
+      status.textContent = '✅ 生成成功！刷新页面查看效果'
+      // 强制重新加载视频
+      document.querySelectorAll('.patch video').forEach(v => {
+        const src = v.src; v.src = ''; v.src = src + '?t=' + Date.now()
+        v.load(); v.play()
+      })
+    } else {
+      status.style.color = '#f88'
+      status.textContent = '❌ 生成失败，查看服务端日志'
+    }
+  } catch(err) {
+    status.style.color = '#f88'
+    status.textContent = '❌ 请求失败：' + err.message
+  }
+}
+
+function updateCss() {
+  const e = getRect('eye'), m = getRect('mouth')
+  document.getElementById('css-out').textContent =
+`/* === 复制这段到 HydroPetCanvas.vue === */
+
+/* EYE  px:(${e.l},${e.t},${e.l+e.w},${e.t+e.h}) */
+.patch-eye {
+  left:   ${pct(e.l)}%;
+  top:    ${pct(e.t)}%;
+  width:  ${pct(e.w)}%;
+  height: ${pct(e.h)}%;
+}
+
+/* MOUTH px:(${m.l},${m.t},${m.l+m.w},${m.t+m.h}) */
+.patch-mouth {
+  left:   ${pct(m.l)}%;
+  top:    ${pct(m.t)}%;
+  width:  ${pct(m.w)}%;
+  height: ${pct(m.h)}%;
+}`
+}
+
+function copyCss() {
+  navigator.clipboard.writeText(document.getElementById('css-out').textContent)
+    .then(() => { document.querySelector('button').textContent = '✅ 已复制'; setTimeout(()=>document.querySelector('button').textContent='📋 复制 CSS',2000) })
+}
+
+updateCss()
+setRect('eye',   getRect('eye'))
+setRect('mouth', getRect('mouth'))
+</script>
+</body>
+</html>

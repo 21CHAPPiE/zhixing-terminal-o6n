@@ -1,0 +1,39 @@
+{
+  "version": "1.0.0",
+  "type": "action.result",
+  "requestId": "req-fixture-002",
+  "correlationId": "req-fixture-001",
+  "conversationId": "conv-fixture-001",
+  "idempotencyKey": "idem-fixture-999",
+  "sessionId": "sess-fixture-888",
+  "clientId": "java-client-test",
+  "seq": 43,
+  "timestamp": 1771578000150,
+  "payload": {
+    "taskId": "task-forecast-xuefeng-001",
+    "conversationId": "conv-fixture-001",
+    "rootTaskId": "task-forecast-xuefeng-001",
+    "parentTaskId": null,
+    "revision": 1,
+    "actionName": "reservoir.getStatus",
+    "success": true,
+    "summary": "【薛峰水库】实时水位 912.98 m，入库流量 167.0 m³/s，出库流量 146.0 m³/s，状态正常",
+    "executionDurationMs": 45,
+    "error": null,
+    "errorCode": null,
+    "output": {
+      "reservoirId": "xuefeng",
+      "displayName": "薛峰水库",
+      "waterLevel": 912.98,
+      "inflow": 167.0,
+      "outflow": 146.0,
+      "status": "NORMAL"
+    },
+    "undoToken": null,
+    "metadata": {
+      "executorType": "JAVA_SDK",
+      "application": "guxian-reservoir-service",
+      "sdkVersion": "0.1.0"
+    }
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "reference_width": 1024,
+  "reference_height": 1024,
+  "left_eye": [391, 268, 126, 67],
+  "right_eye": [507, 268, 126, 67],
+  "left_pupil": [454, 301],
+  "right_pupil": [570, 301],
+  "pupil_travel": [0, 0],
+  "left_eyebrow": [451, 252],
+  "right_eyebrow": [581, 252],
+  "mouth": [455, 389, 114, 43],
+  "head_pivot": [512, 340],
+  "neck_pivot": [512, 558],
+  "visible_bounds": [112, 45, 800, 979],
+  "body_pivot": [512, 850]
+}

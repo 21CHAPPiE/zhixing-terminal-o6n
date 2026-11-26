@@ -1,0 +1,26 @@
+# O6N Web terminal, CPython 3.11 / Linux aarch64. No Qt, desktop mouse or RKNN.
+# Old MediaPipe solutions + matching NumPy/OpenCV API are intentional compatibility constraints.
+mediapipe==0.10.15
+numpy==1.26.4
+opencv-contrib-python==4.10.0.84
+scipy==1.11.4
+Pillow>=10.4,<12
+sounddevice>=0.4.6,<0.6
+python-dotenv>=1,<2
+PyYAML>=6,<7
+websockets==13.1
+fastapi>=0.115,<0.120
+uvicorn>=0.30,<0.36
+pydantic>=2.9,<3
+httpx>=0.27,<0.29
+paho-mqtt>=2,<3
+psutil>=5.9,<8
+python-multipart>=0.0.12
+jinja2>=3.1,<4
+# Phase B tests (no model weights or hardware access).
+pytest>=8,<9
+pytest-asyncio>=0.24,<1
+jsonschema>=4.23,<5
+# Runtime's default IntentResolverAdapter reuses ClaudeChat even for DeepSeek.
+# This is a production import dependency, not the PC GUI application.
+anthropic>=0.85,<1

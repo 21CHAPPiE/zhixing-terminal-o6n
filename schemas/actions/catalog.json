@@ -1,0 +1,169 @@
+{
+  "schemaVersion": "1.0.0",
+  "actions": [
+    {
+      "name": "cesium.selectObject",
+      "description": "选择一个动态解析得到的水库或区域对象，并按需将 Cesium 相机定位到该对象；不启动分析、不打开分析面板、不渲染淹没图层。",
+      "inputSchema": { "$ref": "./common.schema.json#/$defs/CesiumSelectObjectInput" },
+      "outputSchema": { "$ref": "./common.schema.json#/$defs/CesiumSelectObjectOutput" },
+      "riskLevel": "read",
+      "timeout": 3000,
+      "execute": {
+        "owner": "frontend",
+        "steps": [
+          "按 target.objectId 在当前 Cesium 数据源中解析对象。",
+          "将对象设为唯一当前选择；locate=true 时使用对象自身包围体或相机目标定位。",
+          "保存前一选择状态并返回 undoToken。"
+        ],
+        "mustNot": ["调用洪水分析", "生成或渲染淹没范围", "把 objectId 替换为固定水库 ID"]
+      },
+      "undo": {
+        "supported": true,
+        "stateTokenRequired": true,
+        "semantics": "使用 undoToken 恢复执行前的选择和相机状态；没有前一对象时清除选择。"
+      },
+      "errorCodes": [
+        { "code": "PARAM_INVALID", "when": "输入不符合 Schema。", "retryable": false },
+        { "code": "SCENE_NOT_READY", "when": "Cesium viewer 或场景尚未就绪。", "retryable": true },
+        { "code": "TARGET_NOT_FOUND", "when": "当前数据源中不存在 target.objectId。", "retryable": false },
+        { "code": "TARGET_TYPE_UNSUPPORTED", "when": "对象不是 reservoir 或 region。", "retryable": false },
+        { "code": "CAMERA_LOCATE_FAILED", "when": "对象已选择但相机定位失败。", "retryable": true },
+        { "code": "ACTION_TIMEOUT", "when": "执行超过 3000ms。", "retryable": true },
+        { "code": "UNDO_UNAVAILABLE", "when": "撤销令牌不存在或已消费。", "retryable": false },
+        { "code": "RESTORE_FAILED", "when": "恢复选择或相机状态失败。", "retryable": true }
+      ]
+    },
+    {
+      "name": "ui.openPanel",
+      "description": "打开并聚焦比赛 MVP 的淹没分析面板；只改变本地 UI 可见状态。",
+      "inputSchema": { "$ref": "./common.schema.json#/$defs/UiOpenPanelInput" },
+      "outputSchema": { "$ref": "./common.schema.json#/$defs/UiOpenPanelOutput" },
+      "riskLevel": "read",
+      "timeout": 2000,
+      "execute": {
+        "owner": "frontend",
+        "steps": [
+          "从正式面板注册表解析 flood-analysis。",
+          "打开面板；focus=true 时将键盘与视觉焦点移入面板。",
+          "保存执行前的面板开闭与焦点状态并返回 undoToken。"
+        ],
+        "mustNot": ["调用分析接口", "选择或修改 Cesium 对象", "生成分析成功结果"]
+      },
+      "undo": {
+        "supported": true,
+        "stateTokenRequired": true,
+        "semantics": "仅恢复此动作改变的面板开闭和焦点状态；若面板原本已打开则不关闭。"
+      },
+      "errorCodes": [
+        { "code": "PARAM_INVALID", "when": "输入不符合 Schema。", "retryable": false },
+        { "code": "PANEL_NOT_FOUND", "when": "正式面板注册表不存在 flood-analysis。", "retryable": false },
+        { "code": "PANEL_OPEN_FAILED", "when": "面板存在但打开或聚焦失败。", "retryable": true },
+        { "code": "ACTION_TIMEOUT", "when": "执行超过 2000ms。", "retryable": true },
+        { "code": "UNDO_UNAVAILABLE", "when": "撤销令牌不存在或已消费。", "retryable": false },
+        { "code": "RESTORE_FAILED", "when": "恢复面板状态失败。", "retryable": true }
+      ]
+    },
+    {
+      "name": "flood.runAnalysis",
+      "description": "在有效确认后，把动态目标和六小时范围交给仓库中已存在且已配置的真实 FastAPI 或业务接口，并将真实响应规范化为分析产物；不负责 Cesium 渲染。",
+      "inputSchema": { "$ref": "./common.schema.json#/$defs/FloodRunAnalysisInput" },
+      "outputSchema": { "$ref": "./common.schema.json#/$defs/FloodRunAnalysisOutput" },
+      "riskLevel": "write",
+      "timeout": 60000,
+      "execute": {
+        "owner": "backend-adapter",
+        "steps": [
+          "验证 confirmationId 对应同一 target、horizonHours=6 且尚未过期。",
+          "使用 target.objectId 通过配置映射选择仓库已有 FastAPI 或业务接口；无法映射时失败关闭。",
+          "以 analysisRequestId 作为幂等键调用既有接口，禁止本地 fallback。",
+          "校验真实响应并规范化为 FloodAnalysisArtifact；保留实际 service、endpoint 和 requestId 来源。"
+        ],
+        "mustNot": [
+          "使用固定水库 ID、固定 case ID 或默认目标",
+          "返回固定成功结果",
+          "调用 localFloodScenario、_demo_polygon 或任何模拟结果生成器",
+          "创建新服务器",
+          "渲染 Cesium 图层"
+        ]
+      },
+      "undo": {
+        "supported": false,
+        "stateTokenRequired": false,
+        "semantics": "分析计算本身不可回滚；其可见结果由 ui.clearAnalysis 清除，清除动作自身可撤销。"
+      },
+      "errorCodes": [
+        { "code": "PARAM_INVALID", "when": "输入不符合 Schema 或 horizonHours 不是 6。", "retryable": false },
+        { "code": "CONFIRMATION_REQUIRED", "when": "没有与本次目标和参数匹配的确认。", "retryable": false },
+        { "code": "CONFIRMATION_EXPIRED", "when": "确认已过期或已被目标纠正失效。", "retryable": false },
+        { "code": "TARGET_MAPPING_NOT_FOUND", "when": "动态目标没有配置到既有业务接口。", "retryable": false },
+        { "code": "ANALYSIS_SERVICE_UNAVAILABLE", "when": "已配置的真实服务不可达；不得降级为模拟结果。", "retryable": true },
+        { "code": "ANALYSIS_SERVICE_FAILED", "when": "真实服务明确返回失败。", "retryable": true },
+        { "code": "ANALYSIS_RESULT_INVALID", "when": "真实响应缺少可验证的风险范围或来源信息。", "retryable": false },
+        { "code": "ACTION_TIMEOUT", "when": "执行超过 60000ms。", "retryable": true }
+      ]
+    },
+    {
+      "name": "flood.showRange",
+      "description": "仅把 flood.runAnalysis 返回并通过 Schema 校验的真实范围产物显示为 Cesium 结果图层；不发起分析。",
+      "inputSchema": { "$ref": "./common.schema.json#/$defs/FloodShowRangeInput" },
+      "outputSchema": { "$ref": "./common.schema.json#/$defs/FloodShowRangeOutput" },
+      "riskLevel": "read",
+      "timeout": 10000,
+      "execute": {
+        "owner": "frontend",
+        "steps": [
+          "校验 analysis.source、目标和 GeoJSON 范围产物。",
+          "为 analysisId 创建隔离的 Cesium 数据源或图层集合。",
+          "逐要素展示真实 Polygon 或 MultiPolygon，并记录实际 layerIds 和撤销快照。"
+        ],
+        "mustNot": ["调用分析接口", "根据固定坐标生成椭圆或多边形", "在缺少真实 range 时模拟展示成功"]
+      },
+      "undo": {
+        "supported": true,
+        "stateTokenRequired": true,
+        "semantics": "移除本次 showRange 新增的 layerIds，并恢复执行前该 analysisId 的图层可见状态。"
+      },
+      "errorCodes": [
+        { "code": "PARAM_INVALID", "when": "输入不符合 Schema。", "retryable": false },
+        { "code": "SCENE_NOT_READY", "when": "Cesium viewer 或场景尚未就绪。", "retryable": true },
+        { "code": "ANALYSIS_NOT_FOUND", "when": "analysisId 不存在或已失效。", "retryable": false },
+        { "code": "RANGE_DATA_INVALID", "when": "范围不是有效的 Polygon/MultiPolygon FeatureCollection。", "retryable": false },
+        { "code": "LAYER_RENDER_FAILED", "when": "Cesium 图层创建或渲染失败。", "retryable": true },
+        { "code": "ACTION_TIMEOUT", "when": "执行超过 10000ms。", "retryable": true },
+        { "code": "UNDO_UNAVAILABLE", "when": "撤销令牌不存在或已消费。", "retryable": false },
+        { "code": "RESTORE_FAILED", "when": "恢复图层状态失败。", "retryable": true }
+      ]
+    },
+    {
+      "name": "ui.clearAnalysis",
+      "description": "清除指定 analysisId 的结果图层并保存可恢复快照；不清除选择对象、不关闭无关面板、不删除分析数据。",
+      "inputSchema": { "$ref": "./common.schema.json#/$defs/UiClearAnalysisInput" },
+      "outputSchema": { "$ref": "./common.schema.json#/$defs/UiClearAnalysisOutput" },
+      "riskLevel": "read",
+      "timeout": 3000,
+      "execute": {
+        "owner": "frontend",
+        "steps": [
+          "按 analysisId 查找当前结果图层，不使用全局清空。",
+          "在移除前快照图层数据、样式、顺序和可见状态。",
+          "移除该分析的图层并返回 clearedLayerIds 与一次性 undoToken。"
+        ],
+        "mustNot": ["删除后端分析产物", "清除当前选择对象", "关闭所有面板", "影响其他 analysisId 的图层"]
+      },
+      "undo": {
+        "supported": true,
+        "stateTokenRequired": true,
+        "semantics": "使用一次性 undoToken 原样恢复该 analysisId 被清除的图层数据、样式、顺序和可见状态。"
+      },
+      "errorCodes": [
+        { "code": "PARAM_INVALID", "when": "输入不符合 Schema。", "retryable": false },
+        { "code": "SCENE_NOT_READY", "when": "Cesium viewer 或场景尚未就绪。", "retryable": true },
+        { "code": "ANALYSIS_NOT_FOUND", "when": "没有可清除的指定分析结果。", "retryable": false },
+        { "code": "CLEAR_FAILED", "when": "保存快照或移除图层失败。", "retryable": true },
+        { "code": "ACTION_TIMEOUT", "when": "执行超过 3000ms。", "retryable": true },
+        { "code": "UNDO_UNAVAILABLE", "when": "撤销令牌不存在、过期或已消费。", "retryable": false },
+        { "code": "RESTORE_FAILED", "when": "从快照恢复图层失败。", "retryable": true }
+      ]
+    }
+  ]
+}

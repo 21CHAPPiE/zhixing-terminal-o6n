@@ -1,0 +1,33 @@
+{
+  "revision": "a0f3dad08cf62d7277747d6c2aeb9fae02e56500",
+  "files": [
+    {
+      "model": "yolov8n",
+      "url": "https://www.modelscope.cn/models/cix/ai_model_hub_25_Q3/resolve/a0f3dad08cf62d7277747d6c2aeb9fae02e56500/models/ComputeVision/Object_Detection/onnx_yolov8_n/model/yolov8n.onnx",
+      "bytes": 12823663,
+      "sha256": "18e69ffef4db38463f7b0c12f66aca599f3ec0d062675af536a25ea1860601d0",
+      "destination": ".tools/vision-npu/models/yolov8n/yolov8n.onnx"
+    },
+    {
+      "model": "yolov8n",
+      "url": "https://www.modelscope.cn/models/cix/ai_model_hub_25_Q3/resolve/a0f3dad08cf62d7277747d6c2aeb9fae02e56500/models/ComputeVision/Object_Detection/onnx_yolov8_n/yolov8n.cix",
+      "bytes": 4674536,
+      "sha256": "d43ff4947e0e8baa63afdea286d4c390858a1967ac8c2b9613679e106a689396",
+      "destination": ".tools/vision-npu/models/yolov8n/yolov8n.cix"
+    },
+    {
+      "model": "handpose",
+      "url": "https://www.modelscope.cn/models/cix/ai_model_hub_25_Q3/resolve/a0f3dad08cf62d7277747d6c2aeb9fae02e56500/models/ComputeVision/Pose_Estimation/onnx_handpose/model/handpose_resnet50_size256.onnx",
+      "bytes": 94281946,
+      "sha256": "b9889152cdb0177af315670ba79c20ce1fd2ecac100bc9fa6749608b13b0d8dc",
+      "destination": ".tools/vision-npu/models/handpose/handpose_resnet50_size256.onnx"
+    },
+    {
+      "model": "handpose",
+      "url": "https://www.modelscope.cn/models/cix/ai_model_hub_25_Q3/resolve/a0f3dad08cf62d7277747d6c2aeb9fae02e56500/models/ComputeVision/Pose_Estimation/onnx_handpose/handpose_resnet50_size256.cix",
+      "bytes": 5991788,
+      "sha256": "520f3e2fa124c8a8de180e90a8647089ba0350f6df718dc1f0fa03bb8317d4e5",
+      "destination": ".tools/vision-npu/models/handpose/handpose_resnet50_size256.cix"
+    }
+  ]
+}

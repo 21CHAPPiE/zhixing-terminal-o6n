@@ -1,0 +1,217 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://multimodal-hydro.local/schemas/actions/common.schema.json",
+  "title": "Competition MVP action input and output schemas",
+  "$defs": {
+    "ObjectReference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["objectId", "objectType", "displayName"],
+      "properties": {
+        "objectId": { "type": "string", "minLength": 1 },
+        "objectType": { "enum": ["reservoir", "region"] },
+        "displayName": { "type": "string", "minLength": 1 }
+      }
+    },
+    "GeoJsonGeometry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "coordinates"],
+      "properties": {
+        "type": { "enum": ["Polygon", "MultiPolygon"] },
+        "coordinates": { "type": "array", "minItems": 1 }
+      }
+    },
+    "FloodRangeProperties": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["timestepHours", "riskLevel"],
+      "properties": {
+        "timestepHours": { "type": "integer", "minimum": 0, "maximum": 6 },
+        "riskLevel": { "type": "string", "minLength": 1 },
+        "waterDepthMeters": { "type": ["number", "null"], "minimum": 0 }
+      }
+    },
+    "FloodRangeFeature": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id", "geometry", "properties"],
+      "properties": {
+        "type": { "const": "Feature" },
+        "id": { "type": "string", "minLength": 1 },
+        "geometry": { "$ref": "#/$defs/GeoJsonGeometry" },
+        "properties": { "$ref": "#/$defs/FloodRangeProperties" }
+      }
+    },
+    "FloodRangeFeatureCollection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "features"],
+      "properties": {
+        "type": { "const": "FeatureCollection" },
+        "features": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/FloodRangeFeature" }
+        }
+      }
+    },
+    "AnalysisSource": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "service", "endpoint", "requestId"],
+      "properties": {
+        "kind": { "enum": ["fastapi", "business-api"] },
+        "service": { "type": "string", "minLength": 1 },
+        "endpoint": { "type": "string", "minLength": 1 },
+        "requestId": { "type": "string", "minLength": 1 }
+      }
+    },
+    "FloodRiskMetrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["riskLevel", "maxInundationAreaKm2", "generatedAt"],
+      "properties": {
+        "riskLevel": { "type": "string", "minLength": 1 },
+        "maxInundationAreaKm2": { "type": "number", "minimum": 0 },
+        "generatedAt": { "type": "string", "minLength": 1 }
+      }
+    },
+    "FloodAnalysisArtifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["analysisId", "target", "horizonHours", "source", "range", "metrics"],
+      "properties": {
+        "analysisId": { "type": "string", "minLength": 1 },
+        "target": { "$ref": "#/$defs/ObjectReference" },
+        "horizonHours": { "const": 6 },
+        "source": { "$ref": "#/$defs/AnalysisSource" },
+        "range": { "$ref": "#/$defs/FloodRangeFeatureCollection" },
+        "metrics": { "$ref": "#/$defs/FloodRiskMetrics" }
+      }
+    },
+    "ActionFailure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["success", "error"],
+      "properties": {
+        "success": { "const": false },
+        "error": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["code", "message", "retryable", "details"],
+          "properties": {
+            "code": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]+$" },
+            "message": { "type": "string", "minLength": 1 },
+            "retryable": { "type": "boolean" },
+            "details": { "type": "object" }
+          }
+        }
+      }
+    },
+    "CesiumSelectObjectInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["target"],
+      "properties": {
+        "target": { "$ref": "#/$defs/ObjectReference" },
+        "locate": { "type": "boolean", "default": true }
+      }
+    },
+    "CesiumSelectObjectOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["success", "selectedTarget", "located", "previousTarget", "undoToken"],
+      "properties": {
+        "success": { "const": true },
+        "selectedTarget": { "$ref": "#/$defs/ObjectReference" },
+        "located": { "type": "boolean" },
+        "previousTarget": {
+          "oneOf": [{ "$ref": "#/$defs/ObjectReference" }, { "type": "null" }]
+        },
+        "undoToken": { "type": "string", "minLength": 1 }
+      }
+    },
+    "UiOpenPanelInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["panelId"],
+      "properties": {
+        "panelId": { "const": "flood-analysis" },
+        "focus": { "type": "boolean", "default": true }
+      }
+    },
+    "UiOpenPanelOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["success", "panelId", "opened", "wasAlreadyOpen", "undoToken"],
+      "properties": {
+        "success": { "const": true },
+        "panelId": { "const": "flood-analysis" },
+        "opened": { "type": "boolean" },
+        "wasAlreadyOpen": { "type": "boolean" },
+        "undoToken": { "type": "string", "minLength": 1 }
+      }
+    },
+    "FloodRunAnalysisInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["target", "horizonHours", "confirmationId", "analysisRequestId"],
+      "properties": {
+        "target": { "$ref": "#/$defs/ObjectReference" },
+        "horizonHours": { "const": 6 },
+        "confirmationId": { "type": "string", "minLength": 1 },
+        "analysisRequestId": { "type": "string", "minLength": 1 }
+      }
+    },
+    "FloodRunAnalysisOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["success", "analysis"],
+      "properties": {
+        "success": { "const": true },
+        "analysis": { "$ref": "#/$defs/FloodAnalysisArtifact" }
+      }
+    },
+    "FloodShowRangeInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["analysis"],
+      "properties": {
+        "analysis": { "$ref": "#/$defs/FloodAnalysisArtifact" }
+      }
+    },
+    "FloodShowRangeOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["success", "analysisId", "layerIds", "renderedFeatureCount", "undoToken"],
+      "properties": {
+        "success": { "const": true },
+        "analysisId": { "type": "string", "minLength": 1 },
+        "layerIds": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+        "renderedFeatureCount": { "type": "integer", "minimum": 1 },
+        "undoToken": { "type": "string", "minLength": 1 }
+      }
+    },
+    "UiClearAnalysisInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["analysisId"],
+      "properties": {
+        "analysisId": { "type": "string", "minLength": 1 }
+      }
+    },
+    "UiClearAnalysisOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["success", "analysisId", "clearedLayerIds", "undoToken"],
+      "properties": {
+        "success": { "const": true },
+        "analysisId": { "type": "string", "minLength": 1 },
+        "clearedLayerIds": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+        "undoToken": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}
+

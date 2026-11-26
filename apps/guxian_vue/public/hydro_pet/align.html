@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<title>HydroPet 帧对齐校准</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: #111827; color: #e5e7eb; font-family: monospace; display: flex; gap: 20px; padding: 20px; min-height: 100vh; align-items: flex-start; }
+
+#stage {
+  position: relative;
+  flex-shrink: 0;
+  width: 443px;
+  height: 443px;
+  background: #000;
+  outline: 1px solid #374151;
+  cursor: grab;
+  user-select: none;
+}
+#stage:active { cursor: grabbing; }
+
+#canvas-base, #canvas-top {
+  position: absolute;
+  top: 0; left: 0;
+  width: 443px; height: 443px;
+}
+
+#panel { display: flex; flex-direction: column; gap: 14px; min-width: 300px; }
+
+h2 { color: #67e8f9; font-size: 14px; border-bottom: 1px solid #374151; padding-bottom: 6px; }
+
+.frame-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+.frame-btn {
+  background: #1f2937;
+  border: 2px solid #374151;
+  border-radius: 6px;
+  padding: 5px 4px;
+  font-size: 10px;
+  color: #9ca3af;
+  cursor: pointer;
+  text-align: center;
+  line-height: 1.3;
+  transition: all .15s;
+}
+.frame-btn:hover { border-color: #67e8f9; color: #67e8f9; }
+.frame-btn.active { border-color: #22d3ee; background: #0e4f5e; color: #cffafe; }
+.frame-btn .dot {
+  display: inline-block; width: 6px; height: 6px; border-radius: 50%;
+  background: #4b5563; margin-bottom: 2px;
+}
+.frame-btn.saved .dot { background: #22c55e; }
+
+.offset-display {
+  background: #1f2937; border: 1px solid #374151; border-radius: 8px; padding: 12px;
+  font-size: 13px;
+}
+.offset-row { display: flex; gap: 10px; align-items: center; margin-top: 8px; }
+.offset-row label { opacity: .6; width: 30px; }
+.offset-row input[type=number] {
+  width: 70px; background: #111827; border: 1px solid #4b5563; color: #f9fafb;
+  padding: 3px 8px; border-radius: 4px; font-family: monospace; font-size: 13px;
+}
+
+.hints {
+  background: #1f2937; border: 1px solid #374151; border-radius: 8px;
+  padding: 12px; font-size: 11px; line-height: 1.9; color: #9ca3af;
+}
+.hints b { color: #d1fae5; }
+
+.opacity-row { display: flex; gap: 10px; align-items: center; font-size: 12px; }
+.opacity-row label { opacity: .6; width: 70px; }
+.opacity-row input[type=range] { flex: 1; }
+
+pre#output {
+  background: #0f172a; border: 1px solid #374151; border-radius: 8px;
+  padding: 12px; font-size: 11px; line-height: 1.7; color: #86efac;
+  overflow-x: auto; white-space: pre; max-height: 260px; overflow-y: auto;
+}
+.btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
+button {
+  padding: 7px 16px; border: none; border-radius: 5px;
+  cursor: pointer; font-size: 12px; font-family: monospace;
+}
+.btn-save   { background: #0891b2; color: white; }
+.btn-reset  { background: #374151; color: #d1fae5; }
+.btn-export { background: #15803d; color: white; }
+button:active { opacity: .8; }
+</style>
+</head>
+<body>
+
+<div>
+  <div id="stage">
+    <canvas id="canvas-base" width="443" height="443"></canvas>
+    <canvas id="canvas-top"  width="443" height="443"></canvas>
+  </div>
+  <div style="margin-top:8px;font-size:11px;color:#6b7280;text-align:center">
+    拖动上层帧让两张脸对齐 ↑ 底层=IDLE基准（半透明）
+  </div>
+</div>
+
+<div id="panel">
+  <h2>HydroPet 帧对齐校准工具</h2>
+
+  <div>
+    <div style="font-size:12px;margin-bottom:8px;color:#9ca3af">选择要对齐的帧（绿点=已保存偏移）</div>
+    <div class="frame-grid" id="frame-grid"></div>
+  </div>
+
+  <div class="offset-display">
+    <div style="color:#67e8f9;font-size:12px">当前帧偏移量（帧坐标系，443px空间）</div>
+    <div class="offset-row">
+      <label>dx</label>
+      <input type="number" id="inp-dx" step="1" value="0">
+      <span style="opacity:.4;font-size:11px">← 负=左移 正=右移</span>
+    </div>
+    <div class="offset-row">
+      <label>dy</label>
+      <input type="number" id="inp-dy" step="1" value="0">
+      <span style="opacity:.4;font-size:11px">← 负=上移 正=下移</span>
+    </div>
+  </div>
+
+  <div class="opacity-row">
+    <label>底图透明</label>
+    <input type="range" id="base-opacity" min="10" max="90" value="40">
+    <span id="base-opacity-val" style="font-size:11px;width:30px">40%</span>
+    <label style="margin-left:8px">上层透明</label>
+    <input type="range" id="top-opacity"  min="30" max="100" value="75">
+    <span id="top-opacity-val"  style="font-size:11px;width:30px">75%</span>
+  </div>
+
+  <div class="hints">
+    <b>操作：</b><br>
+    • 拖动 Stage 移动上层帧<br>
+    • 方向键微调 1px（Shift=5px）<br>
+    • 直接修改 dx/dy 数字框<br>
+    • 对齐后点「保存当前帧」<br>
+    • 全部保存后「导出 JS 配置」
+  </div>
+
+  <div class="btn-row">
+    <button class="btn-save"  onclick="saveCurrent()">💾 保存当前帧</button>
+    <button class="btn-reset" onclick="resetCurrent()">↺ 重置当前帧</button>
+    <button class="btn-export" onclick="exportConfig()">📋 导出 JS 配置</button>
+  </div>
+
+  <pre id="output">// 对齐并保存所有帧后点击「导出 JS 配置」</pre>
+</div>
+
+<script>
+const FRAMES = {
+  BLINK:           [1, 0],
+  TALK_OPEN:       [0, 1],
+  TALK_CLOSED:     [1, 1],
+  LOOK_LEFT:       [0, 2],
+  LOOK_RIGHT:      [1, 2],
+  TOUCH_HAPPY:     [0, 3],
+  TOUCH_SURPRISED: [1, 3],
+}
+const FRAME_LABELS = {
+  BLINK: '眨眼', TALK_OPEN: '说话\n张嘴', TALK_CLOSED: '说话\n闭嘴',
+  LOOK_LEFT: '看左', LOOK_RIGHT: '看右',
+  TOUCH_HAPPY: '触摸\n开心', TOUCH_SURPRISED: '触摸\n惊讶',
+}
+const FW = 443, FH = 443
+
+const offsets = {}  // { FRAME_NAME: {dx, dy} }
+let currentFrame = 'BLINK'
+let sprite = null
+let baseOpacity = 0.40
+let topOpacity  = 0.75
+let dragging = false, dragStartX = 0, dragStartY = 0, dragStartDx = 0, dragStartDy = 0
+
+// ── 加载精灵图 ─────────────────────────────────────────
+const img = new Image()
+img.onload = () => { sprite = img; render() }
+img.src = 'character_sprites.png'
+
+// ── 生成帧按钮 ─────────────────────────────────────────
+const grid = document.getElementById('frame-grid')
+Object.keys(FRAMES).forEach(name => {
+  const btn = document.createElement('div')
+  btn.className = 'frame-btn'
+  btn.id = 'btn-' + name
+  btn.innerHTML = `<div class="dot"></div><br>${FRAME_LABELS[name].replace('\n','<br>')}`
+  btn.onclick = () => selectFrame(name)
+  grid.appendChild(btn)
+})
+
+function selectFrame(name) {
+  currentFrame = name
+  document.querySelectorAll('.frame-btn').forEach(b => b.classList.remove('active'))
+  document.getElementById('btn-' + name).classList.add('active')
+  const off = offsets[name] || {dx:0, dy:0}
+  document.getElementById('inp-dx').value = off.dx
+  document.getElementById('inp-dy').value = off.dy
+  render()
+}
+selectFrame('BLINK')
+
+function getDxDy() {
+  return {
+    dx: parseInt(document.getElementById('inp-dx').value) || 0,
+    dy: parseInt(document.getElementById('inp-dy').value) || 0,
+  }
+}
+function setDxDy(dx, dy) {
+  document.getElementById('inp-dx').value = dx
+  document.getElementById('inp-dy').value = dy
+  render()
+}
+
+// ── 渲染 ───────────────────────────────────────────────
+function render() {
+  if (!sprite) return
+  const baseCtx = document.getElementById('canvas-base').getContext('2d')
+  const topCtx  = document.getElementById('canvas-top').getContext('2d')
+
+  // 底层：IDLE (col=0, row=0)
+  baseCtx.clearRect(0,0,FW,FH)
+  baseCtx.globalAlpha = baseOpacity
+  baseCtx.drawImage(sprite, 0, 0, FW, FH, 0, 0, FW, FH)
+  baseCtx.globalAlpha = 1
+
+  // 上层：当前帧 + offset
+  topCtx.clearRect(0,0,FW,FH)
+  const {dx, dy} = getDxDy()
+  const [col, row] = FRAMES[currentFrame]
+  topCtx.globalAlpha = topOpacity
+  topCtx.drawImage(sprite, col*FW, row*FH, FW, FH, dx, dy, FW, FH)
+  topCtx.globalAlpha = 1
+}
+
+// ── 拖动 ───────────────────────────────────────────────
+const stage = document.getElementById('stage')
+stage.addEventListener('mousedown', e => {
+  dragging = true
+  dragStartX = e.clientX; dragStartY = e.clientY
+  const off = getDxDy()
+  dragStartDx = off.dx; dragStartDy = off.dy
+  e.preventDefault()
+})
+document.addEventListener('mousemove', e => {
+  if (!dragging) return
+  const dx = dragStartDx + (e.clientX - dragStartX)
+  const dy = dragStartDy + (e.clientY - dragStartY)
+  setDxDy(Math.round(dx), Math.round(dy))
+})
+document.addEventListener('mouseup', () => { dragging = false })
+
+// ── 方向键微调 ─────────────────────────────────────────
+document.addEventListener('keydown', e => {
+  if (document.activeElement.tagName === 'INPUT') return
+  const step = e.shiftKey ? 5 : 1
+  const {dx, dy} = getDxDy()
+  if (e.key === 'ArrowLeft')  { setDxDy(dx-step, dy); e.preventDefault() }
+  if (e.key === 'ArrowRight') { setDxDy(dx+step, dy); e.preventDefault() }
+  if (e.key === 'ArrowUp')    { setDxDy(dx, dy-step); e.preventDefault() }
+  if (e.key === 'ArrowDown')  { setDxDy(dx, dy+step); e.preventDefault() }
+})
+
+// 数字框变化
+document.getElementById('inp-dx').addEventListener('input', render)
+document.getElementById('inp-dy').addEventListener('input', render)
+
+// 透明度滑块
+document.getElementById('base-opacity').addEventListener('input', e => {
+  baseOpacity = e.target.value / 100
+  document.getElementById('base-opacity-val').textContent = e.target.value + '%'
+  render()
+})
+document.getElementById('top-opacity').addEventListener('input', e => {
+  topOpacity = e.target.value / 100
+  document.getElementById('top-opacity-val').textContent = e.target.value + '%'
+  render()
+})
+
+// ── 保存 / 重置 ────────────────────────────────────────
+function saveCurrent() {
+  offsets[currentFrame] = getDxDy()
+  const btn = document.getElementById('btn-' + currentFrame)
+  btn.classList.add('saved')
+  btn.querySelector('.dot').style.background = '#22c55e'
+  document.getElementById('output').textContent =
+    `✅ 已保存 ${currentFrame}: dx=${offsets[currentFrame].dx} dy=${offsets[currentFrame].dy}`
+}
+function resetCurrent() {
+  setDxDy(0, 0)
+  delete offsets[currentFrame]
+  const btn = document.getElementById('btn-' + currentFrame)
+  btn.classList.remove('saved')
+  btn.querySelector('.dot').style.background = '#4b5563'
+}
+
+// ── 导出 ───────────────────────────────────────────────
+function exportConfig() {
+  const lines = ['// 粘贴到 HydroPetCanvas.vue 的 created() 里，替换 this._FRAME_OFFSETS 那行',
+                 'this._FRAME_OFFSETS = {']
+  const allFrames = ['IDLE', ...Object.keys(FRAMES)]
+  allFrames.forEach(name => {
+    const off = name === 'IDLE' ? {dx:0,dy:0} : (offsets[name] || {dx:0,dy:0})
+    lines.push(`  ${name}: { dx: ${off.dx}, dy: ${off.dy} },`)
+  })
+  lines.push('}')
+  document.getElementById('output').textContent = lines.join('\n')
+  navigator.clipboard.writeText(lines.join('\n')).catch(()=>{})
+}
+</script>
+</body>
+</html>

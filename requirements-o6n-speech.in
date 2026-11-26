@@ -1,0 +1,10 @@
+# Isolated ARM64 CPU speech environment; never sync into the Phase B .venv.
+# qwen-tts pins transformers/accelerate. All dependencies must have wheels.
+sherpa-onnx==2.0.0
+numpy==1.26.4
+scipy==1.11.4
+soundfile==0.13.1
+huggingface-hub==0.36.0
+torch==2.9.1
+torchaudio==2.9.1
+qwen-tts==0.1.1

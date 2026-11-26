@@ -1,0 +1,35 @@
+{
+  "name": "guxian_ui",
+  "private": true,
+  "scripts": {
+    "serve": "vue-cli-service serve",
+    "dev:all": "node scripts/dev-all.js",
+    "build": "node scripts/build-business.js",
+    "build:terminal": "node scripts/build-terminal.js",
+    "verify:terminal-dist": "node scripts/verify-terminal-dist.js",
+    "typecheck": "npm --prefix ../../packages/web-sdk run typecheck && node ../../packages/web-sdk/node_modules/typescript/bin/tsc --noEmit -p ../../packages/protocol/tsconfig.json",
+    "test:assistant-sdk": "node --test tests/test_assistant_sdk_integration.mjs",
+    "test:gesture-pointer": "node tests/test_gesture_pointer_binding.mjs",
+    "test:reservoir-target": "node tests/test_reservoir_target_context.mjs",
+    "test:multimodal-main-chain": "node tests/test_multimodal_main_chain.mjs",
+    "test:competition-runtime": "node --test tests/test_competition_runtime.mjs",
+    "test:web-terminal": "node tests/test_web_terminal_service.mjs && node tests/test_virtual_keyboard.mjs",
+    "test:tts-normalize": "node --test tests/test_tts_normalize.mjs",
+    "smoke:hydro-gateway": "node tests/smoke_huadong_gateway.mjs",
+    "verify:business-dist": "node scripts/verify-business-dist.js"
+  },
+  "dependencies": {
+    "cesium": "^1.80.0",
+    "core-js": "^3.6.5",
+    "echarts": "^5.1.1",
+    "element-ui": "^2.15.13",
+    "vue": "^2.6.11"
+  },
+  "devDependencies": {
+    "@vue/cli-plugin-babel": "~4.5.0",
+    "@vue/cli-service": "~4.5.0",
+    "sass": "^1.32.7",
+    "sass-loader": "^8.0.2",
+    "vue-template-compiler": "^2.6.11"
+  }
+}

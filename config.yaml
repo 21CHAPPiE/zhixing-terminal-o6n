@@ -1,0 +1,3 @@
+# Compatibility identity path. O6N runtime reads environment variables.
+platform: o6n
+vision_backend: mediapipe_cpu

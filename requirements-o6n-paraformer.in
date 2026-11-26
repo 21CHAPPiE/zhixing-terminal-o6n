@@ -1,0 +1,12 @@
+# Optional isolated CPU quality comparison; not the production Web/C1 environment.
+funasr==1.4.16
+torch==2.9.1
+torchaudio==2.9.1
+numpy==1.26.4
+scipy==1.11.4
+soundfile==0.13.1
+soxr==1.1.0
+websockets==13.1
+opencc-python-reimplemented==0.1.7
+# Missing from FunASR's declared dependencies, required by streaming modules.
+six==1.17.0

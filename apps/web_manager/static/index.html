@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Rock5A 多模态终端</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <div id="app">
+    <header class="header">
+      <div class="header-left">
+        <span class="logo">Rock5A 多模态智能终端</span>
+        <span id="version-tag" class="version-tag">协议 v2.0</span>
+      </div>
+      <div class="header-right">
+        <span class="status-dot" id="ws-dot"></span>
+        <span id="ws-status-text">正在连接控制链路…</span>
+      </div>
+    </header>
+
+    <main class="terminal-dashboard">
+      <section class="terminal-hero">
+        <div>
+          <span class="hero-kicker">真实终端遥测</span>
+          <h1 id="terminal-name">Rock5A</h1>
+          <p>本页面直接读取终端的控制、手势、语音和硬件状态，不使用模拟在线数据。</p>
+        </div>
+        <div class="hero-actions">
+          <button class="btn" id="btn-health">检查服务</button>
+          <button class="btn btn-primary" id="btn-reconnect">重新连接</button>
+        </div>
+      </section>
+
+      <section class="capability-strip">
+        <article class="capability-card" id="cap-control">
+          <span class="cap-dot"></span><div><b>控制链路</b><small id="control-state">等待连接</small></div>
+        </article>
+        <article class="capability-card" id="cap-gesture">
+          <span class="cap-dot"></span><div><b>手势交互</b><small id="gesture-state">等待遥测</small></div>
+        </article>
+        <article class="capability-card" id="cap-audio">
+          <span class="cap-dot"></span><div><b>语音链路</b><small id="audio-state">等待遥测</small></div>
+        </article>
+        <article class="capability-card" id="cap-camera">
+          <span class="cap-dot"></span><div><b>视觉终端</b><small id="camera-state">等待遥测</small></div>
+        </article>
+      </section>
+
+      <section class="metric-grid">
+        <article class="metric-card"><span>运行模式</span><strong id="metric-mode">--</strong></article>
+        <article class="metric-card"><span>手势帧率</span><strong id="metric-fps">-- FPS</strong></article>
+        <article class="metric-card"><span>CPU</span><strong id="metric-cpu">--%</strong></article>
+        <article class="metric-card"><span>内存</span><strong id="metric-memory">--%</strong></article>
+        <article class="metric-card"><span>NPU 峰值</span><strong id="metric-npu">--%</strong></article>
+        <article class="metric-card"><span>运行时长</span><strong id="metric-uptime">--</strong></article>
+        <article class="metric-card"><span>控制客户端</span><strong id="metric-control-clients">0</strong></article>
+        <article class="metric-card"><span>音频客户端</span><strong id="metric-audio-clients">0</strong></article>
+      </section>
+
+      <section class="live-grid">
+        <article class="live-card gesture-live">
+          <div class="section-heading"><h2>实时手势</h2><span id="gesture-enabled" class="pill">待激活</span></div>
+          <div class="gesture-readout">
+            <strong id="last-gesture">无</strong>
+            <span id="gesture-hand">主手：--</span>
+          </div>
+          <p>竖拇指激活 · 捏合单击 · 握拳唤醒语音 · 胜利手势退出控制</p>
+        </article>
+        <article class="live-card">
+          <div class="section-heading"><h2>链路日志</h2><button class="text-btn" id="btn-clear-logs">清空</button></div>
+          <div class="log-container" id="log-container"></div>
+        </article>
+      </section>
+    </main>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://multimodal-hydro.local/schemas/actions/contract.schema.json",
+  "title": "Competition MVP action contract catalog",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "actions"],
+  "properties": {
+    "schemaVersion": { "const": "1.0.0" },
+    "actions": {
+      "type": "array",
+      "minItems": 5,
+      "maxItems": 5,
+      "items": { "$ref": "#/$defs/actionContract" }
+    }
+  },
+  "$defs": {
+    "actionName": {
+      "enum": [
+        "cesium.selectObject",
+        "ui.openPanel",
+        "flood.runAnalysis",
+        "flood.showRange",
+        "ui.clearAnalysis"
+      ]
+    },
+    "actionContract": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "description",
+        "inputSchema",
+        "outputSchema",
+        "riskLevel",
+        "timeout",
+        "execute",
+        "undo",
+        "errorCodes"
+      ],
+      "properties": {
+        "name": { "$ref": "#/$defs/actionName" },
+        "description": { "type": "string", "minLength": 1 },
+        "inputSchema": { "type": "object" },
+        "outputSchema": { "type": "object" },
+        "riskLevel": { "enum": ["read", "write", "critical"] },
+        "timeout": { "type": "integer", "minimum": 1, "description": "milliseconds" },
+        "execute": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["owner", "steps", "mustNot"],
+          "properties": {
+            "owner": { "enum": ["frontend", "backend-adapter"] },
+            "steps": {
+              "type": "array",
+              "minItems": 1,
+              "items": { "type": "string", "minLength": 1 }
+            },
+            "mustNot": {
+              "type": "array",
+              "items": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
+        "undo": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["supported", "stateTokenRequired", "semantics"],
+          "properties": {
+            "supported": { "type": "boolean" },
+            "stateTokenRequired": { "type": "boolean" },
+            "semantics": { "type": "string", "minLength": 1 }
+          }
+        },
+        "errorCodes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["code", "when", "retryable"],
+            "properties": {
+              "code": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]+$" },
+              "when": { "type": "string", "minLength": 1 },
+              "retryable": { "type": "boolean" }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+

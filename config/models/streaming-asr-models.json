@@ -1,0 +1,143 @@
+{
+  "small": {
+    "directory": "sherpa-onnx-streaming-zipformer-small-ctc-zh-int8-2025-04-01",
+    "archive_url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-small-ctc-zh-int8-2025-04-01.tar.bz2",
+    "archive_bytes": 21264113,
+    "archive_sha256": "b3b309f7ce4a737195fcc6963ea19b0653a7d3401580af5ae0d3e284cbb71f0b",
+    "upstream_digest": null,
+    "files": [
+      {
+        "name": "bbpe.model",
+        "bytes": 255180,
+        "sha256": "503204e0690eff065e30d0e01898c9ab06d0e6dc376a741eb6846198f95b2f82"
+      },
+      {
+        "name": "model.int8.onnx",
+        "bytes": 26342340,
+        "sha256": "68c9c943840f7d9cf3e8a4970ba50f404feb5277f611fa82b7e72267786fa84a"
+      },
+      {
+        "name": "test_wavs/0.wav",
+        "bytes": 179646,
+        "sha256": "668bf8df51a10027b84d5d8816a1ce11ae93545538dc05cfe2aa6811d399c250"
+      },
+      {
+        "name": "test_wavs/1.wav",
+        "bytes": 164976,
+        "sha256": "30edbabea84ca4c076f5b43bb44495f436f6711319c32a200d3fc5c67c1fee1d"
+      },
+      {
+        "name": "test_wavs/8k.wav",
+        "bytes": 72434,
+        "sha256": "0ed3bddacf0a23477d2b3c07ff9c24ad9c1fc3b31cdd47cb0773441e8e045cde"
+      },
+      {
+        "name": "tokens.txt",
+        "bytes": 13366,
+        "sha256": "6fed8c6c248516f38e7faa19404b57413e8ce259f1cbc1fa4aebc86eac32fdfd"
+      }
+    ],
+    "license": "Apache-2.0 (upstream model card)"
+  },
+  "standard": {
+    "directory": "sherpa-onnx-streaming-zipformer-ctc-zh-int8-2025-06-30",
+    "archive_url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-ctc-zh-int8-2025-06-30.tar.bz2",
+    "archive_bytes": 127965713,
+    "archive_sha256": "f2ab7a5deb02717801f6a5b26c751b42f8a2db891b07f5b095e6da7442081448",
+    "upstream_digest": "sha256:f2ab7a5deb02717801f6a5b26c751b42f8a2db891b07f5b095e6da7442081448",
+    "files": [
+      {
+        "name": "README.md",
+        "bytes": 317,
+        "sha256": "24a953594138ebd61a4e60637febcff1cecd4f79ed05632109a937b74f9ebcd7"
+      },
+      {
+        "name": "model.int8.onnx",
+        "bytes": 162290887,
+        "sha256": "24ffdc19ba9aaed5a6a9beaede1e087745217d82425cf4041bca0c696661801e"
+      },
+      {
+        "name": "test_wavs/0.wav",
+        "bytes": 179646,
+        "sha256": "668bf8df51a10027b84d5d8816a1ce11ae93545538dc05cfe2aa6811d399c250"
+      },
+      {
+        "name": "test_wavs/1.wav",
+        "bytes": 164976,
+        "sha256": "30edbabea84ca4c076f5b43bb44495f436f6711319c32a200d3fc5c67c1fee1d"
+      },
+      {
+        "name": "test_wavs/8k.wav",
+        "bytes": 72434,
+        "sha256": "0ed3bddacf0a23477d2b3c07ff9c24ad9c1fc3b31cdd47cb0773441e8e045cde"
+      },
+      {
+        "name": "tokens.txt",
+        "bytes": 20628,
+        "sha256": "6193c7ea1c96d0d9a1e9652789b40d13a8a913b434a5451e93158f5a09fd6652"
+      }
+    ],
+    "license": "Not verified: upstream model card gated; release has no LICENSE"
+  },
+  "paraformer": {
+    "directory": "paraformer-zh-streaming",
+    "revision": "fd2af606b37d7fb8b3b8a218c5be5b07b53ef6ba",
+    "files": [
+      {
+        "name": "LICENSE",
+        "bytes": 11358,
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+        "url": "https://huggingface.co/funasr/paraformer-zh-streaming/resolve/fd2af606b37d7fb8b3b8a218c5be5b07b53ef6ba/LICENSE"
+      },
+      {
+        "name": "README.md",
+        "bytes": 3159,
+        "sha256": "d24e63307ab08112836f3f8c2be89ec014898064f4aa3145a8d16b18b71fe40a",
+        "url": "https://huggingface.co/funasr/paraformer-zh-streaming/resolve/fd2af606b37d7fb8b3b8a218c5be5b07b53ef6ba/README.md"
+      },
+      {
+        "name": "am.mvn",
+        "bytes": 11203,
+        "sha256": "29b3c740a2c0cfc6b308126d31d7f265fa2be74f3bb095cd2f143ea970896ae5",
+        "url": "https://huggingface.co/funasr/paraformer-zh-streaming/resolve/fd2af606b37d7fb8b3b8a218c5be5b07b53ef6ba/am.mvn"
+      },
+      {
+        "name": "config.yaml",
+        "bytes": 2940,
+        "sha256": "35e6bf41f8c7eaf9a0f787af7fdc8fc5ed75fa8009ade7d3c2f3ef5bce20c648",
+        "url": "https://huggingface.co/funasr/paraformer-zh-streaming/resolve/fd2af606b37d7fb8b3b8a218c5be5b07b53ef6ba/config.yaml"
+      },
+      {
+        "name": "configuration.json",
+        "bytes": 472,
+        "sha256": "1aae0f45e3e503f52512eee4798d241611a44cc732a7a91d2e2d2f65dd9755be",
+        "url": "https://huggingface.co/funasr/paraformer-zh-streaming/resolve/fd2af606b37d7fb8b3b8a218c5be5b07b53ef6ba/configuration.json"
+      },
+      {
+        "name": "example/asr_example.wav",
+        "bytes": 177572,
+        "sha256": "a1bd32dc78493c123f9625a66deee562aed2895f53fbc39f2cca3be7e6f4f20f",
+        "url": "https://huggingface.co/funasr/paraformer-zh-streaming/resolve/fd2af606b37d7fb8b3b8a218c5be5b07b53ef6ba/example/asr_example.wav"
+      },
+      {
+        "name": "model.pt",
+        "bytes": 880716041,
+        "sha256": "4fdfb48ed4471777c9a511e96a2acae17f77cac9d709cc756634622769192a64",
+        "url": "https://huggingface.co/funasr/paraformer-zh-streaming/resolve/fd2af606b37d7fb8b3b8a218c5be5b07b53ef6ba/model.pt"
+      },
+      {
+        "name": "seg_dict",
+        "bytes": 8287834,
+        "sha256": "59a2ef803a3f1648ad03a2e1480db1c1ee0c0d7dc4ef4dbd16cea33944329022",
+        "url": "https://huggingface.co/funasr/paraformer-zh-streaming/resolve/fd2af606b37d7fb8b3b8a218c5be5b07b53ef6ba/seg_dict"
+      },
+      {
+        "name": "tokens.json",
+        "bytes": 93676,
+        "sha256": "2b20c2b12572d682afff84ce1c8d560f67b8b32a4c1f21567411d141ed352127",
+        "url": "https://huggingface.co/funasr/paraformer-zh-streaming/resolve/fd2af606b37d7fb8b3b8a218c5be5b07b53ef6ba/tokens.json"
+      }
+    ],
+    "license": "Apache-2.0 (included LICENSE; retain upstream model terms)"
+  }
+}

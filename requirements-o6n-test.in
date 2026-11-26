@@ -1,0 +1,6 @@
+# Optional local gateway signing/auth tests; not a production gateway deployment.
+-r requirements-o6n-web.in
+-c requirements-o6n-web.lock
+SQLAlchemy>=2,<3
+itsdangerous>=2,<3
+bcrypt>=4,<6

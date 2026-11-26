@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>普通Web页面示例 - 多模态智能交互SDK</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: "Microsoft YaHei", sans-serif; background: #f5f5f5; color: #333; padding: 20px; }
+    h1 { color: #1a73e8; margin-bottom: 16px; }
+    .panel { background: #fff; border-radius: 8px; padding: 16px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+    .status { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 12px; }
+    .status.connected { background: #0a5; color: #fff; }
+    .status.disconnected { background: #999; color: #fff; }
+    table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+    th, td { padding: 8px; text-align: left; border-bottom: 1px solid #eee; }
+    th { background: #f0f0f0; }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+    .actions button { padding: 6px 12px; border: none; border-radius: 4px; cursor: pointer; background: #1a73e8; color: #fff; }
+    .actions button:disabled { opacity: 0.5; }
+    .log { max-height: 200px; overflow-y: auto; font-size: 12px; font-family: monospace; }
+    .log-entry { padding: 2px 0; border-bottom: 1px solid #f0f0f0; }
+    .confirm-panel { padding: 12px; background: #fff3cd; border-radius: 8px; margin: 8px 0; }
+    .confirm-panel button { margin-right: 8px; }
+  </style>
+</head>
+<body>
+  <h1>📋 普通Web页面示例</h1>
+  <p style="color:#666;margin-bottom:16px">证明SDK可以复用在非Cesium场景中</p>
+
+  <div class="panel">
+    <h3>连接状态: <span class="status disconnected" id="status">未连接</span></h3>
+    <p>任务状态: <strong id="taskState">IDLE</strong></p>
+    <div class="actions">
+      <button id="btnConnect" onclick="connect()">连接SDK</button>
+      <button id="btnPanel" onclick="simulateOpenPanel()" disabled>语音打开面板</button>
+      <button id="btnFilter" onclick="simulateFilter()" disabled>语音过滤表格</button>
+      <button id="btnCancel" onclick="simulateCancel()" disabled>取消</button>
+      <button id="btnUndo" onclick="simulateUndo()" disabled>撤销</button>
+    </div>
+  </div>
+
+  <div class="panel" id="dataPanel" style="display:none">
+    <h3>数据表格</h3>
+    <table>
+      <thead><tr><th>区域</th><th>水位(m)</th><th>流量(m³/s)</th><th>状态</th></tr></thead>
+      <tbody id="tableBody"></tbody>
+    </table>
+  </div>
+
+  <div id="confirmContainer"></div>
+
+  <div class="panel">
+    <h3>日志</h3>
+    <div class="log" id="log"></div>
+  </div>
+
+  <script type="module">
+    // 直接从源码导入SDK（实际使用时可通过npm link或构建产物）
+    import { AssistantClient } from '../../src/index.js'
+
+    let assistant = null
+    const allData = [
+      { area: '古贤水库', level: 468.5, flow: 1268, status: '正常' },
+      { area: '滩坑水库', level: 152.3, flow: 320, status: '正常' },
+      { area: '龙门站', level: 312.8, flow: 890, status: '预警' },
+      { area: '延川站', level: 285.1, flow: 450, status: '正常' },
+    ]
+    let currentData = [...allData]
+
+    window.connect = async function() {
+      assistant = new AssistantClient('plain-web-demo')
+
+      // 注册非Cesium动作
+      assistant.registerAction({
+        name: 'ui.openPanel',
+        description: '打开指定面板',
+        inputSchema: {
+          type: 'object',
+          properties: { panelId: { type: 'string' } },
+          required: ['panelId'],
+          additionalProperties: false,
+        },
+        riskLevel: 'read',
+        execute: async (args) => {
+          document.getElementById('dataPanel').style.display = 'block'
+          renderTable()
+          return { success: true, summary: `已打开面板: ${args.panelId}` }
+        },
+        undo: async () => { document.getElementById('dataPanel').style.display = 'none' },
+      })
+
+      assistant.registerAction({
+        name: 'table.filter',
+        description: '按条件过滤表格',
+        inputSchema: {
+          type: 'object',
+          properties: { keyword: { type: 'string' } },
+          required: ['keyword'],
+          additionalProperties: false,
+        },
+        riskLevel: 'read',
+        execute: async (args) => {
+          currentData = allData.filter(r => r.area.includes(args.keyword) || r.status.includes(args.keyword))
+          renderTable()
+          return { success: true, summary: `已过滤: ${args.keyword} (${currentData.length}条)` }
+        },
+        undo: async () => { currentData = [...allData]; renderTable() },
+      })
+
+      assistant.registerAction({
+        name: 'data.refresh',
+        description: '刷新数据',
+        inputSchema: { type: 'object', properties: {}, required: [], additionalProperties: false },
+        riskLevel: 'read',
+        execute: async () => {
+          currentData = [...allData]
+          renderTable()
+          return { success: true, summary: '数据已刷新' }
+        },
+      })
+
+      // 事件
+      assistant.onConnect(() => {
+        document.getElementById('status').textContent = '已连接'
+        document.getElementById('status').className = 'status connected'
+        document.querySelectorAll('button').forEach(b => b.disabled = false)
+        document.getElementById('btnConnect').disabled = true
+        log('SDK已连接')
+      })
+      assistant.onDisconnect(() => {
+        document.getElementById('status').textContent = '未连接'
+        document.getElementById('status').className = 'status disconnected'
+        log('SDK已断开')
+      })
+      assistant.onStateChange((state, taskId) => {
+        document.getElementById('taskState').textContent = state
+      })
+      assistant.onConfirmationRequest((req) => {
+        const container = document.getElementById('confirmContainer')
+        container.innerHTML = `<div class="confirm-panel"><p>${req.humanReadableSummary}</p>
+          <button onclick="confirmTask(true)">确认</button>
+          <button onclick="confirmTask(false)">取消</button></div>`
+        window._confirmTaskId = req.taskId
+      })
+
+      const token = new URLSearchParams(location.search).get('token') || 'dev-token'
+      await assistant.connect({ url: `ws://localhost:8780`, token })
+    }
+
+    window.confirmTask = function(accepted) {
+      if (assistant && window._confirmTaskId) {
+        assistant.confirmTask(window._confirmTaskId, accepted)
+        document.getElementById('confirmContainer').innerHTML = ''
+      }
+    }
+
+    window.simulateOpenPanel = function() {
+      assistant.reportSpeechTranscript('打开数据面板', true)
+      log('语音: "打开数据面板"')
+    }
+
+    window.simulateFilter = function() {
+      assistant.reportSpeechTranscript('过滤预警数据', true)
+      log('语音: "过滤预警数据"')
+    }
+
+    window.simulateCancel = function() {
+      if (assistant) assistant.cancelTask('', 'user_cancelled')
+      log('取消当前任务')
+    }
+
+    window.simulateUndo = function() {
+      if (assistant) assistant.undoLastAction('', 'user_undo')
+      log('撤销上一步')
+    }
+
+    function renderTable() {
+      const tbody = document.getElementById('tableBody')
+      tbody.innerHTML = currentData.map(r =>
+        `<tr><td>${r.area}</td><td>${r.level}</td><td>${r.flow}</td><td>${r.status}</td></tr>`
+      ).join('')
+    }
+
+    function log(msg) {
+      const el = document.getElementById('log')
+      const time = new Date().toLocaleTimeString('zh-CN')
+      el.innerHTML = `<div class="log-entry">[${time}] ${msg}</div>` + el.innerHTML
+    }
+  </script>
+</body>
+</html>

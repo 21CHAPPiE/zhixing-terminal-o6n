@@ -1,0 +1,533 @@
+/**
+ * panel-theme.css — 统一面板主题样式
+ *
+ * 基于「演示导览」(StorylineGuide) 的设计语言：
+ * - 深色渐变背景 + 蓝色半透明边框
+ * - 卡片式布局 + 进度条 + 状态徽章
+ * - 统一的按钮、标题、分区、表格样式
+ *
+ * 使用方式：在 main.js 中全局 import '@/assets/panel-theme.css';
+ * 然后在模板根元素添加 class="pt-panel"
+ */
+
+/* ── 面板根容器 ── */
+.pt-panel {
+  width: 100%;
+  height: 100%;
+  padding: 18px;
+  color: #eef7ff;
+  background: linear-gradient(135deg, rgba(8, 18, 32, 0.96), rgba(13, 38, 50, 0.94));
+  border: 1px solid rgba(99, 179, 237, 0.28);
+  border-radius: 10px;
+  box-shadow: 0 18px 52px rgba(0, 0, 0, 0.42);
+  overflow: auto;
+  box-sizing: border-box;
+}
+
+/* ── 面板头部 ── */
+.pt-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 14px;
+}
+
+.pt-header-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.pt-kicker {
+  color: #76d9ff;
+  font-size: 12px;
+  margin-bottom: 6px;
+  letter-spacing: 0.5px;
+}
+
+.pt-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  color: #fff;
+}
+
+.pt-subtitle {
+  margin: 8px 0 0;
+  color: rgba(255, 255, 255, 0.64);
+  font-size: 12px;
+}
+
+/* ── 关闭按钮 ── */
+.pt-close {
+  width: 30px;
+  height: 30px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.72);
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 1;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.2s, border-color 0.2s;
+}
+
+.pt-close:hover {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+/* ── 分区标题 ── */
+.pt-section {
+  margin-top: 16px;
+}
+
+.pt-section + .pt-section {
+  margin-top: 16px;
+}
+
+.pt-section-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.pt-section-title strong {
+  color: #fff;
+  font-size: 14px;
+}
+
+.pt-section-title span {
+  color: rgba(255, 255, 255, 0.52);
+  font-size: 12px;
+  text-align: right;
+}
+
+/* ── 卡片网格 ── */
+.pt-grid {
+  display: grid;
+  gap: 10px;
+}
+
+.pt-grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.pt-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.pt-grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+/* ── 卡片 ── */
+.pt-card {
+  position: relative;
+  min-height: 120px;
+  padding: 12px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  transition: border-color 0.2s, background 0.2s;
+}
+
+.pt-card:hover {
+  border-color: rgba(56, 189, 248, 0.24);
+  background: rgba(56, 189, 248, 0.06);
+}
+
+.pt-card-primary {
+  padding-top: 34px;
+  border-color: rgba(56, 189, 248, 0.18);
+  background: rgba(56, 189, 248, 0.055);
+}
+
+.pt-card-index {
+  position: absolute;
+  top: 10px;
+  left: 12px;
+  width: 20px;
+  height: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: rgba(56, 189, 248, 0.18);
+  border: 1px solid rgba(56, 189, 248, 0.34);
+  color: #b8ecff;
+  font-size: 12px;
+}
+
+.pt-card-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.pt-card h3 {
+  margin: 0 0 7px;
+  font-size: 15px;
+  color: #fff;
+}
+
+.pt-card p {
+  margin: 0;
+  color: rgba(255, 255, 255, 0.66);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.pt-card small {
+  display: block;
+  margin-top: 7px;
+  color: rgba(125, 211, 252, 0.76);
+  font-size: 11px;
+}
+
+/* ── 状态徽章 ── */
+.pt-badge {
+  flex: 0 0 auto;
+  height: 22px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.pt-badge-done { color: #67e8f9; background: rgba(103, 232, 249, 0.12); }
+.pt-badge-strong { color: #86efac; background: rgba(134, 239, 172, 0.14); }
+.pt-badge-warn { color: #facc15; background: rgba(250, 204, 21, 0.12); }
+.pt-badge-danger { color: #fca5a5; background: rgba(252, 165, 165, 0.14); }
+
+/* ── 进度条 ── */
+.pt-progress {
+  height: 5px;
+  margin: 14px 0 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.pt-progress span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #38bdf8, #34d399);
+  transition: width 0.3s ease;
+}
+
+/* ── 卡片底部操作行 ── */
+.pt-card-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: rgba(255, 255, 255, 0.58);
+  font-size: 12px;
+}
+
+/* ── 按钮 ── */
+.pt-btn {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 7px;
+  border: 1px solid rgba(56, 189, 248, 0.32);
+  background: rgba(56, 189, 248, 0.12);
+  color: #b8ecff;
+  cursor: pointer;
+  white-space: nowrap;
+  font-size: 12px;
+  transition: background 0.2s, border-color 0.2s;
+}
+
+.pt-btn:hover {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: rgba(56, 189, 248, 0.48);
+}
+
+.pt-btn-danger {
+  border-color: rgba(248, 113, 113, 0.36);
+  background: rgba(248, 113, 113, 0.12);
+  color: #fca5a5;
+}
+
+.pt-btn-danger:hover {
+  background: rgba(248, 113, 113, 0.22);
+}
+
+.pt-btn-success {
+  border-color: rgba(52, 211, 153, 0.36);
+  background: rgba(52, 211, 153, 0.12);
+  color: #86efac;
+}
+
+.pt-btn-success:hover {
+  background: rgba(52, 211, 153, 0.22);
+}
+
+/* ── 状态条 ── */
+.pt-status-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 7px;
+  background: rgba(56, 189, 248, 0.08);
+  border: 1px solid rgba(56, 189, 248, 0.16);
+  margin-bottom: 12px;
+  font-size: 12px;
+}
+
+.pt-status-strip strong {
+  color: #b8ecff;
+}
+
+/* ── 信息行 ── */
+.pt-info-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  padding: 10px 0;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.pt-info-row strong {
+  color: #fff;
+  margin-right: 4px;
+}
+
+/* ── 表格 ── */
+.pt-table {
+  width: 100%;
+  border-collapse: collapse;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.pt-table thead tr {
+  background: rgba(56, 189, 248, 0.1);
+}
+
+.pt-table th {
+  padding: 10px 12px;
+  color: #b8ecff;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  border-bottom: 1px solid rgba(56, 189, 248, 0.16);
+}
+
+.pt-table td {
+  padding: 10px 12px;
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+}
+
+.pt-table tbody tr {
+  background: rgba(255, 255, 255, 0.02);
+  transition: background 0.2s;
+}
+
+.pt-table tbody tr:hover {
+  background: rgba(56, 189, 248, 0.06);
+}
+
+.pt-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+/* ── flex 表格 (div-based) ── */
+.pt-flex-table {
+  width: 100%;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.pt-flex-table-header {
+  display: flex;
+  background: rgba(56, 189, 248, 0.1);
+}
+
+.pt-flex-table-row {
+  display: flex;
+  background: rgba(255, 255, 255, 0.02);
+  transition: background 0.2s;
+}
+
+.pt-flex-table-row:hover {
+  background: rgba(56, 189, 248, 0.06);
+}
+
+.pt-flex-table-cell {
+  flex: 1;
+  padding: 10px 12px;
+  font-size: 12px;
+  text-align: center;
+  border-right: 1px solid rgba(255, 255, 255, 0.04);
+}
+
+.pt-flex-table-cell:last-child {
+  border-right: none;
+}
+
+.pt-flex-table-header .pt-flex-table-cell {
+  color: #b8ecff;
+  font-weight: 600;
+  border-bottom: 1px solid rgba(56, 189, 248, 0.16);
+}
+
+.pt-flex-table-row .pt-flex-table-cell {
+  color: rgba(255, 255, 255, 0.72);
+}
+
+/* ── 标签页 ── */
+.pt-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.pt-tab {
+  padding: 5px 15px;
+  border: 1px solid rgba(56, 189, 248, 0.24);
+  border-radius: 7px;
+  color: rgba(255, 255, 255, 0.64);
+  font-size: 12px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.pt-tab:hover {
+  border-color: rgba(56, 189, 248, 0.4);
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.pt-tab.active {
+  background: rgba(56, 189, 248, 0.12);
+  border-color: rgba(56, 189, 248, 0.32);
+  color: #b8ecff;
+}
+
+/* ── 输入框 ── */
+.pt-input {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid rgba(56, 189, 248, 0.24);
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #eef7ff;
+  font-size: 12px;
+  outline: none;
+  transition: border-color 0.2s;
+}
+
+.pt-input:focus {
+  border-color: rgba(56, 189, 248, 0.48);
+}
+
+.pt-input::placeholder {
+  color: rgba(255, 255, 255, 0.36);
+}
+
+/* ── 加载动画 ── */
+.pt-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 200px;
+}
+
+.pt-spinner {
+  width: 48px;
+  height: 48px;
+  border: 3px solid rgba(56, 189, 248, 0.16);
+  border-top-color: #38bdf8;
+  border-radius: 50%;
+  animation: pt-spin 0.8s linear infinite;
+}
+
+.pt-loading-text {
+  margin-top: 14px;
+  color: #76d9ff;
+  font-size: 12px;
+}
+
+@keyframes pt-spin {
+  to { transform: rotate(360deg); }
+}
+
+/* ── 文本区域 ── */
+.pt-text-box {
+  padding: 12px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.pt-text-box h3 {
+  color: #fff;
+  font-size: 14px;
+  margin: 0 0 10px;
+}
+
+.pt-text-box p {
+  margin: 0 0 8px;
+}
+
+.pt-text-box p:last-child {
+  margin-bottom: 0;
+}
+
+.pt-text-box strong {
+  color: #b8ecff;
+}
+
+/* ── 滚动区域 ── */
+.pt-scroll {
+  max-height: 350px;
+  overflow-y: auto;
+}
+
+.pt-scroll::-webkit-scrollbar {
+  width: 4px;
+}
+
+.pt-scroll::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.pt-scroll::-webkit-scrollbar-thumb {
+  background: rgba(56, 189, 248, 0.24);
+  border-radius: 2px;
+}
+
+/* ── 响应式 ── */
+@media (max-width: 1280px) {
+  .pt-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pt-grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 760px) {
+  .pt-grid-4,
+  .pt-grid-3,
+  .pt-grid-2 {
+    grid-template-columns: 1fr;
+  }
+
+  .pt-section-title {
+    display: block;
+  }
+
+  .pt-section-title span {
+    display: block;
+    margin-top: 5px;
+    text-align: left;
+  }
+}

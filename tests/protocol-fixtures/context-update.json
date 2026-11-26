@@ -1,0 +1,27 @@
+{
+  "version": "1.0.0",
+  "type": "context.update",
+  "requestId": "req-fixture-003",
+  "correlationId": "",
+  "conversationId": "conv-fixture-001",
+  "idempotencyKey": "",
+  "sessionId": "sess-fixture-888",
+  "clientId": "java-client-test",
+  "seq": 44,
+  "timestamp": 1771578000200,
+  "payload": {
+    "service": "guxian-reservoir-service",
+    "module": "reservoir-monitoring",
+    "businessId": "guxian-basin",
+    "clientRole": "java-business-adapter",
+    "state": {
+      "managedReservoirs": ["xuefeng", "longtan", "guxian"],
+      "basinAlertState": "NORMAL"
+    },
+    "availableActions": [
+      "reservoir.getStatus",
+      "reservoir.getCharacteristicLevels"
+    ],
+    "timestamp": 1771578000200
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "name": "@multimodal/protocol",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "scripts": {
+    "build": "tsc --outDir dist --declaration",
+    "test": "node --experimental-vm-modules ../web-sdk/node_modules/.bin/jest --config jest.config.js"
+  },
+  "devDependencies": {
+    "typescript": "^5.3.0"
+  }
+}
