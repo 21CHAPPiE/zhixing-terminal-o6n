@@ -86,7 +86,8 @@ await test('a miss after a hit clears the previous pointer target', () => {
     : null)
   state.binding.handleFrame(frame)
   hit = false
-  state.advance(20)
+  // 拾取有节流：光标不动时最多沿用上次结果 500 ms，之后重新拾取发现未命中
+  state.advance(520)
   state.binding.handleFrame({ ...frame, timestamp: state.now() })
   assert.equal(state.reports.length, 2)
   assert.equal(state.reports[1].objectId, '')
@@ -126,12 +127,79 @@ await test('route changes can force-clear an unchanged target', () => {
   assert.equal(state.reports.at(-1).objectId, '')
 })
 
+await test('Cesium picks are throttled to at most 10 per second while the cursor moves', () => {
+  const state = harness(() => null)
+  for (let i = 0; i < 30; i += 1) {            // 30 Hz for one second, moving 20 px per frame
+    state.binding.handleFrame({ ...frame, x: 100 + i * 20, timestamp: state.now() })
+    state.advance(33)
+  }
+  assert.ok(state.pickCalls <= 10, `picks=${state.pickCalls}`)
+  // 33 ms frames: the first frame >= 100 ms after a pick is the 4th one, so ~8 picks/s
+  assert.ok(state.pickCalls >= 7, `picks=${state.pickCalls}`)
+})
+
+await test('a still cursor (< 4 px) reuses the last pick for up to 500 ms', () => {
+  const state = harness(() => ({ objectId: 'region-live-1', objectType: 'region', displayName: '实时区域 1' }))
+  state.binding.handleFrame(frame)
+  for (let i = 0; i < 12; i += 1) {             // ~400 ms of 3 px jitter
+    state.advance(33)
+    state.binding.handleFrame({ ...frame, x: frame.x + (i % 2 ? 3 : -3), timestamp: state.now() })
+  }
+  assert.equal(state.pickCalls, 1)
+  state.advance(120)                            // now > 500 ms old -> re-pick even without movement
+  state.binding.handleFrame({ ...frame, timestamp: state.now() })
+  assert.equal(state.pickCalls, 2)
+  assert.equal(state.reports.at(-1).objectId, 'region-live-1')
+})
+
+await test('moving at least 4 px re-picks once the 100 ms interval has passed', () => {
+  const state = harness(() => null)
+  state.binding.handleFrame(frame)
+  state.advance(50)
+  state.binding.handleFrame({ ...frame, x: frame.x + 40, timestamp: state.now() })
+  assert.equal(state.pickCalls, 1, 'within 100 ms the cached result is reused')
+  state.advance(60)
+  state.binding.handleFrame({ ...frame, x: frame.x + 44, timestamp: state.now() })
+  assert.equal(state.pickCalls, 2)
+})
+
+await test('a snapped reservoir target never triggers a Cesium pick', () => {
+  const state = harness(() => { throw new Error('must not pick') })
+  const resolvedTarget = { objectId: 'h8', objectType: 'reservoir', displayName: '薛峰水库' }
+  for (let i = 0; i < 10; i += 1) {
+    state.binding.handleFrame({ ...frame, x: 100 + i * 30, resolvedTarget, timestamp: state.now() })
+    state.advance(33)
+  }
+  assert.equal(state.pickCalls, 0)
+  assert.equal(state.reports[0].objectId, 'h8')
+})
+
+await test('losing the pointer drops the pick cache so the next frame picks fresh', () => {
+  const state = harness(() => null)
+  state.binding.handleFrame(frame)
+  state.binding.handleFrame({ ...frame, pointerActive: false })
+  state.advance(10)
+  state.binding.handleFrame({ ...frame, timestamp: state.now() })
+  assert.equal(state.pickCalls, 2)
+})
+
 const sceneSource = await readFile(new URL('../src/components/CesiumScene.vue', import.meta.url), 'utf8')
 await test('formal Cesium target resolution uses drillPick or pick and no fixed business id', () => {
   assert.match(sceneSource, /assistantPickPointerTarget\(screenX, screenY\)/)
   assert.match(sceneSource, /scene\.drillPick/)
   assert.match(sceneSource, /scene\.pick/)
   assert.doesNotMatch(sceneSource, /assistantPickPointerTarget[\s\S]{0,1500}reservoir-guxian/)
+})
+
+await test('pick first, then a shallow drillPick (depth 4) only when something was hit', () => {
+  const start = sceneSource.indexOf('    assistantPickPointerTarget(')
+  const body = sceneSource.slice(start, start + 2000)
+  assert.match(sceneSource, /const POINTER_DRILL_DEPTH = 4/)
+  assert.doesNotMatch(body, /drillPick\(position, 10\)/)
+  assert.match(body, /const top = viewer\.scene\.pick\(position\)/)
+  assert.match(body, /if \(picks\.length && typeof viewer\.scene\.drillPick === 'function'\)/)
+  assert.match(body, /drillPick\(position, POINTER_DRILL_DEPTH\)/)
+  assert.match(body, /recordPick\(performance\.now\(\) - started, pickKind\)/)
 })
 
 console.log(`\n${passed} passed, ${failed} failed, ${passed + failed} total`)

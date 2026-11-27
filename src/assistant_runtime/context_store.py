@@ -12,6 +12,42 @@ from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
 
+# 同一台终端的页面：终端页负责语音，业务大屏负责手势指向/锁定。两者连到同一块板子的同一个
+# Runtime，语音解析时可以读取对方的指向、锁定目标和页面状态（只读，各自的存储仍然隔离）。
+LINKED_CONTEXT_ROLES = frozenset({"local_terminal", "business_dashboard"})
+
+_CARD_KEYS = ("name", "status", "level", "levelUnit", "inflow", "inflowUnit",
+              "levelText", "inflowText", "dataSource", "isDemo")
+
+
+def _compact_scalar(value: Any) -> Any:
+    if isinstance(value, bool) or value is None:
+        return value
+    if isinstance(value, (int, float)):
+        return value
+    return str(value)[:80]
+
+
+def compact_target(target: Any) -> Optional[Dict[str, Any]]:
+    """Bounded copy of a page-reported reservoir target (locked or hovered).
+
+    ``card`` is the hover card's own data (see apps/guxian_vue/src/services/reservoirCardData.js),
+    so a spoken answer can quote exactly what the screen shows."""
+    if not isinstance(target, dict):
+        return None
+    object_id = str(target.get("objectId") or target.get("id") or "")[:120]
+    name = str(target.get("name") or target.get("displayName") or "")[:80]
+    if not object_id or not name:
+        return None
+    card = target.get("card") if isinstance(target.get("card"), dict) else {}
+    return {
+        "objectId": object_id,
+        "objectType": str(target.get("objectType") or target.get("type") or "")[:40],
+        "displayName": name,
+        "businessId": str(target.get("id") or "")[:120],
+        "card": {key: _compact_scalar(card[key]) for key in _CARD_KEYS if key in card},
+    }
+
 
 @dataclass
 class PointerTarget:
@@ -48,6 +84,13 @@ class ClientContext:
     layers: List[str] = field(default_factory=list)
     available_actions: List[str] = field(default_factory=list)
     client_role: str = ""
+    active_panel: Any = None
+    active_layers: List[Any] = field(default_factory=list)
+    map_view: Optional[Dict[str, Any]] = None
+    # 页面上报的锁定目标（握拳锁定，解除前一直有效）与当前悬停对象，均含悬停卡片数据
+    locked_target: Optional[Dict[str, Any]] = None
+    locked_target_time: float = 0.0
+    hover_target: Optional[Dict[str, Any]] = None
 
     # SYYC continuous construction context (bounded, no unbounded transcript).
     conversation_id: str = ""
@@ -91,13 +134,33 @@ class ClientContext:
             self.selectable_targets = [
                 {"objectId": str(t.get("objectId", "")), "objectType": str(t.get("objectType", "")),
                  "displayName": str(t.get("displayName", "")),
-                 "aliases": [str(a) for a in (t.get("aliases") or [])[:6]]}
+                 "aliases": [str(a) for a in (t.get("aliases") or [])[:6]],
+                 # Hover-card data, so "薛峰水库现在水位多少" can be answered without pointing.
+                 # Only the card of the object in question is shown to the LLM (targetCard).
+                 **({"card": {key: _compact_scalar(t["card"][key]) for key in _CARD_KEYS
+                              if key in t["card"]}} if isinstance(t.get("card"), dict) else {})}
                 for t in targets[:60] if isinstance(t, dict) and t.get("objectId")
             ]
         self.map_range = payload.get("mapRange", self.map_range)
         self.layers = payload.get("layers", self.layers)
         self.available_actions = payload.get("availableActions", self.available_actions)
         self.client_role = payload.get("clientRole", self.client_role)
+        if "activePanel" in payload:
+            self.active_panel = _compact_scalar(payload.get("activePanel"))
+        layers = payload.get("activeLayers")
+        if isinstance(layers, list):
+            self.active_layers = [_compact_scalar(item) for item in layers[:20]]
+        if "mapView" in payload:
+            view = payload.get("mapView")
+            self.map_view = ({str(k)[:40]: _compact_scalar(v) for k, v in list(view.items())[:12]}
+                             if isinstance(view, dict) else None)
+        if "multimodalTarget" in payload:
+            locked = compact_target(payload.get("multimodalTarget"))
+            if (locked or {}).get("objectId") != (self.locked_target or {}).get("objectId"):
+                self.locked_target_time = time.time() if locked else 0.0
+            self.locked_target = locked
+        if "hoverTarget" in payload:
+            self.hover_target = compact_target(payload.get("hoverTarget"))
         self.conversation_id = payload.get("conversationId", self.conversation_id)
         self.simulation_time = payload.get("simulationTime", self.simulation_time)
         self.plan_version = payload.get("planVersion", self.plan_version)
@@ -175,6 +238,11 @@ class ClientContext:
             "layers": self.layers,
             "availableActions": self.available_actions,
             "clientRole": self.client_role,
+            "activePanel": self.active_panel,
+            "activeLayers": self.active_layers,
+            "mapView": self.map_view,
+            "lockedTarget": self.locked_target,
+            "hoverTarget": self.hover_target,
             "conversationId": self.conversation_id,
             "simulationTime": self.simulation_time,
             "planVersion": self.plan_version,
@@ -261,6 +329,22 @@ class ContextStore:
         prefix = f"{client_id}\x1f"
         for key in [key for key in self._contexts if key == client_id or key.startswith(prefix)]:
             self._contexts.pop(key, None)
+
+    def linked_contexts(self, client_id: str, session_id: str = "",
+                        role: str = "") -> List[ClientContext]:
+        """Other pages of the same terminal whose state a speech request may read.
+
+        Only the terminal page and the business dashboard are linked (LINKED_CONTEXT_ROLES); every
+        context is still stored separately and nothing here writes to another client.  Newest first."""
+        own_key = self._context_key(client_id, session_id)
+        own = self._contexts.get(own_key)
+        own_role = role or (own.client_role if own else "")
+        if own_role not in LINKED_CONTEXT_ROLES:
+            return []
+        peers = [ctx for key, ctx in self._contexts.items()
+                 if key != own_key and ctx.client_id != client_id
+                 and ctx.client_role in LINKED_CONTEXT_ROLES]
+        return sorted(peers, key=lambda ctx: max(ctx.updated_at, ctx.last_pointer_time), reverse=True)
 
     def get_snapshot(self, client_id: str, session_id: str = "") -> Dict[str, Any]:
         """获取上下文快照"""

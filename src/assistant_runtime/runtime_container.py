@@ -13,6 +13,9 @@ from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
 from . import target_names
+from .agent_memory import (ConversationMemory, MemoryTurn, is_memory_reset, memory_enabled,
+                           memory_key)
+from .agent_plan import PlanRun, PlanStep, plan_enabled, step_label
 
 logger = logging.getLogger(__name__)
 
@@ -205,6 +208,14 @@ class RuntimeContainer:
         self._pending_undo: Dict[str, dict] = {}
         self._lifecycle_events: list[dict] = []
         self._started = False
+        # AGENT_MEMORY_ENABLED / AGENT_PLAN_ENABLED (default on; "false" restores the old chain).
+        self.memory_enabled = False
+        self.plan_enabled = False
+        self.conversation_memory: Optional[ConversationMemory] = None
+        self._plans: Dict[str, PlanRun] = {}
+        self._plan_by_task: Dict[str, str] = {}
+        self._memory_turn_by_task: Dict[str, MemoryTurn] = {}
+        self._memory_turn_by_plan: Dict[str, MemoryTurn] = {}
 
         if self.enabled:
             self._init_modules(confirmation_timeout_s, intent_resolver)
@@ -240,6 +251,10 @@ class RuntimeContainer:
         self.security_manager = SecurityManager()
         self.metrics_collector = MetricsCollector()
         self.execution_gate = ExecutionGate()
+        self.memory_enabled = memory_enabled()
+        self.plan_enabled = plan_enabled()
+        self.conversation_memory = ConversationMemory.from_env()
+        logger.info("agentic features: memory=%s plan=%s", self.memory_enabled, self.plan_enabled)
 
     @staticmethod
     def _new_request_id(prefix: str = "event") -> str:
@@ -323,6 +338,12 @@ class RuntimeContainer:
         if current:
             self.confirmation_manager.cancel(current.task_id)
             self._confirmed_write_tasks.pop(current.task_id, None)
+        self._abort_client_plans(client_id, "连接已断开")
+        key = self._memory_key(client_id, session_id)
+        if self.conversation_memory and "\x1f" in key:
+            # A private (non-terminal) client's memory ends with its connection; the terminal
+            # memory shared by the terminal page and dashboard survives one page reloading.
+            self.conversation_memory.clear(key)
         self.task_manager.remove_client(client_id, session_id)
         self.context_store.remove_client(client_id, session_id)
         self.action_catalog.unregister_client(client_id)
@@ -356,8 +377,56 @@ class RuntimeContainer:
         self.context_store.update_speech(client_id, {
             "text": text, "isFinal": True, "language": "zh"
         }, session_id)
-        result = self.fusion_engine.fuse(client_id, text, session_id)
+        result = self.fusion_engine.fuse(
+            client_id, text, session_id, client_role=self._client_role(client_id, session_id))
         return self._fusion_dict(result)
+
+    def _client_role(self, client_id: str, session_id: str = "") -> str:
+        """Role from the WebSocket handshake, else from the page's own context.update."""
+        info = self.client_registry.get(client_id)
+        role = getattr(info, "role", "") if info else ""
+        if role:
+            return role
+        return str(self.context_store.get_snapshot(client_id, session_id).get("clientRole") or "")
+
+    def _linked_page_context(self, client_id: str, session_id: str) -> Dict[str, Any]:
+        """The requesting page's context plus read-only state of the other page of the same
+        terminal (the dashboard where the user points/locks while the terminal page listens)."""
+        page_context = self.context_store.get_snapshot(client_id, session_id)
+        linked = self.context_store.linked_contexts(
+            client_id, session_id, self._client_role(client_id, session_id))
+        if not linked:
+            return page_context
+        keys = ("clientRole", "route", "selectedObject", "activePanel", "activeLayers", "mapView",
+                "lockedTarget", "hoverTarget", "lastPointer", "lastPointerAgeMs")
+        page_context["linkedPages"] = [
+            {key: snapshot.get(key) for key in keys}
+            for snapshot in (peer.to_dict() for peer in linked[:2])
+        ]
+        if not page_context.get("selectableTargets"):
+            page_context["selectableTargets"] = next(
+                (peer.selectable_targets for peer in linked if peer.selectable_targets), [])
+        return page_context
+
+    @staticmethod
+    def _note_demo_data(resolution: Any, card: Optional[dict], quoted_only: bool = False) -> Any:
+        """A status answer built on demo figures must say so, even if the LLM forgot.
+
+        quoted_only (object named/remembered rather than pointed at): only when the reply
+        actually quotes the card's figures, so "调蓄面板打不开" is not tagged as demo data."""
+        if not card or card.get("isDemo") is not True or not resolution.chat_reply:
+            return resolution
+        if quoted_only and not any(
+            str(card.get(key)) in resolution.chat_reply
+            for key in ("level", "inflow") if card.get(key) not in (None, "")
+        ):
+            return resolution
+        reply, speech = resolution.chat_reply, resolution.speech
+        if "演示" not in reply:
+            reply = reply.rstrip() + "（注：以上为演示数据，不是实时监测值。）"
+        if speech and "演示" not in speech:
+            speech = speech.rstrip() + "（演示数据）"
+        return dataclasses.replace(resolution, chat_reply=reply, speech=speech)
 
     @staticmethod
     def _fusion_dict(result: Any) -> dict:
@@ -371,6 +440,8 @@ class RuntimeContainer:
             "needs_confirmation": result.needs_confirmation,
             "error_code": result.error_code,
             "error_message": result.error_message,
+            "target_card": getattr(result, "target_card", None),
+            "target_source": getattr(result, "target_source", ""),
         }
 
     def handle_new_protocol_message(
@@ -395,6 +466,11 @@ class RuntimeContainer:
             )
             return None
         if msg_type == "context.update":
+            if payload.get("conversationReset") and self.memory_enabled:
+                # The page went to standby (exit gesture): forget the conversation and its plan.
+                self.conversation_memory.clear(self._memory_key(client_id, session_id))
+                self._abort_client_plans(client_id, "已进入待机")
+                payload = {k: v for k, v in payload.items() if k != "conversationReset"}
             self.context_store.update_context(client_id, payload, session_id)
             return None
         if msg_type == "speech.transcript":
@@ -420,7 +496,10 @@ class RuntimeContainer:
                 client_id, payload.get("taskId", ""), correlation_id=request_id
             )
         if msg_type == "action.result":
-            return self._handle_action_result(msg, client_id)
+            response = self._handle_action_result(msg, client_id)
+            if response and response.get("type") == "task.undo.ack":
+                self._note_task(str((response.get("payload") or {}).get("taskId") or ""), "undone")
+            return response
         if msg_type == "task.graph.sync":
             return self._handle_task_graph_sync(client_id, payload, request_id)
         if msg_type in ("client.hello", "client.auth"):
@@ -464,6 +543,18 @@ class RuntimeContainer:
     def _handle_speech_message(
         self, msg: dict, client_id: str, session_id: str
     ) -> Optional[dict]:
+        note: Dict[str, Any] = {}
+        response = self._handle_speech_turn(msg, client_id, session_id, note)
+        if self.memory_enabled and note.get("text"):
+            try:
+                self._memory_record(client_id, session_id, note, response)
+            except Exception as exc:  # memory must never break the request itself
+                logger.warning("conversation memory record failed: %s", exc)
+        return response
+
+    def _handle_speech_turn(
+        self, msg: dict, client_id: str, session_id: str, note: Dict[str, Any]
+    ) -> Optional[dict]:
         payload = msg.get("payload") or {}
         if not payload.get("isFinal", True):
             return None
@@ -482,6 +573,9 @@ class RuntimeContainer:
             conversation_id=conversation_id,
         )
 
+        if self.memory_enabled and is_memory_reset(text):
+            return self._reset_conversation(
+                client_id, session_id, correlation_id=request_id, conversation_id=conversation_id)
         text = self._split_correction_while_confirming(
             client_id, session_id, text, request_id, conversation_id
         )
@@ -496,6 +590,12 @@ class RuntimeContainer:
                 request_id=request_id,
                 conversation_id=conversation_id,
             )
+        page_context = self._linked_page_context(client_id, session_id)
+        memory_context: Dict[str, Any] = {}
+        if self.memory_enabled:
+            note["text"] = text
+            fusion_data, memory_context = self._apply_memory_targets(
+                client_id, session_id, text, fusion_data, page_context)
         if not fusion_data["success"]:
             return self._error(
                 fusion_data["error_code"] or "FUSION_NO_TARGET",
@@ -537,13 +637,29 @@ class RuntimeContainer:
                 )
 
         resolved_target = fusion_data["arguments"] if fusion_data["resolved_target"] else None
-        page_context = self.context_store.get_snapshot(client_id, session_id)
+        if resolved_target:
+            note["target"] = target_names.object_reference(resolved_target)
+        target_card = fusion_data.get("target_card") if resolved_target else None
+        if target_card is None and memory_context.get("targetCardSource") == "memory":
+            target_card = memory_context.get("targetCard")
+        memory_context.pop("targetCard", None)
         resolution = self.intent_resolver.resolve(text, {
             "resolvedTarget": resolved_target,
-            "pageContext": page_context,
+            "targetCard": target_card,
+            "pageContext": self._prompt_page_context(page_context),
             "clientRole": page_context.get("clientRole", ""),
             "allowedActions": sorted(self.action_catalog.get_global_action_names()),
+            "planEnabled": self.plan_enabled,
+            **memory_context,
         })
+        resolution = self._note_demo_data(
+            resolution, target_card,
+            quoted_only=fusion_data.get("target_source") in ("named", "memory")
+            or memory_context.get("targetCardSource") == "memory")
+        if resolution.success and resolution.steps and self.plan_enabled:
+            return self._start_plan(
+                client_id, session_id, text, resolution, resolved_target, page_context,
+                fusion_data, reusable_task, request_id, conversation_id, note)
         resolution, target_error = self._apply_target_name_fallback(
             text, resolution, resolved_target, page_context)
         if target_error:
@@ -568,7 +684,12 @@ class RuntimeContainer:
                 correlation_id=request_id,
             )
 
-        arguments = self._build_arguments(action_name, resolution.arguments, resolved_target)
+        action_target = resolved_target
+        if action_target is None and self.memory_enabled and action_name == "flood.runAnalysis":
+            # The object named earlier in the conversation (validated against the page's own
+            # selectable targets); the analysis still needs the user's confirmation below.
+            action_target = self._step_target(resolution.arguments, page_context)
+        arguments = self._build_arguments(action_name, resolution.arguments, action_target)
         valid, errors = self.action_catalog.validate_arguments(
             provider_client_id, action_name, arguments
         )
@@ -587,7 +708,7 @@ class RuntimeContainer:
         task.user_input = text
         self.execution_gate.bind_task(request_id, task.task_id)
         task.resolved_intent = resolution.intent
-        task.resolved_target = resolved_target
+        task.resolved_target = action_target
         task.selected_action = action_name
         task.arguments = arguments
         descriptor = self.action_catalog.get_action(provider_client_id, action_name)
@@ -595,10 +716,19 @@ class RuntimeContainer:
         self._action_providers_by_task[task.task_id] = provider_client_id
         if not reusable_task:
             self.task_manager.transition(task.task_id, self._task_state("UNDERSTANDING"))
+        note["task_id"] = task.task_id
+        return self._confirm_or_invoke(
+            client_id, task, fusion_data["needs_confirmation"], request_id)
 
-        if self.confirmation_manager.needs_confirmation(task.risk_level) or fusion_data["needs_confirmation"]:
+    def _confirm_or_invoke(
+        self, client_id: str, task: Any, ambiguous: bool, request_id: str,
+        summary_prefix: str = "",
+    ) -> Optional[dict]:
+        """Ask for confirmation (write risk or ambiguous pointing) or invoke the provider."""
+        action_name, arguments = task.selected_action, task.arguments
+        if self.confirmation_manager.needs_confirmation(task.risk_level) or ambiguous:
             self.task_manager.transition(task.task_id, self._task_state("CONFIRMING"))
-            summary = self._confirmation_summary(task, fusion_data["needs_confirmation"])
+            summary = summary_prefix + self._confirmation_summary(task, ambiguous)
             record = self.confirmation_manager.create_confirmation(
                 task.task_id, action_name, summary, arguments, task.risk_level
             )
@@ -628,6 +758,347 @@ class RuntimeContainer:
             }
         return self._invoke_task(client_id, task, correlation_id=request_id)
 
+    # ── Agentic: conversation memory (AGENT_MEMORY_ENABLED) ───────────────────
+
+    def _memory_key(self, client_id: str, session_id: str = "") -> str:
+        return memory_key(client_id, session_id, self._client_role(client_id, session_id))
+
+    def _prompt_page_context(self, page_context: Dict[str, Any]) -> Dict[str, Any]:
+        """Page context as the LLM sees it: cards only for the object in question (targetCard),
+        and with memory on, the bounded conversationMemory replaces the raw recent transcript."""
+        context = dict(page_context or {})
+        targets = context.get("selectableTargets")
+        if isinstance(targets, list):
+            context["selectableTargets"] = [
+                {key: value for key, value in target.items() if key != "card"}
+                for target in targets if isinstance(target, dict)
+            ]
+        if self.memory_enabled:
+            context.pop("recentTurns", None)
+            context.pop("rollingSummary", None)
+        return context
+
+    @staticmethod
+    def _target_card(object_id: str, page_context: Dict[str, Any]) -> Optional[dict]:
+        """The hover-card data the dashboard reports for this object (same as on screen)."""
+        object_id = str(object_id or "")
+        snapshots = [page_context] + list(page_context.get("linkedPages") or [])
+        for snapshot in snapshots:
+            for key in ("lockedTarget", "hoverTarget"):
+                target = snapshot.get(key) or {}
+                if str(target.get("objectId", "")) == object_id and target.get("card"):
+                    return dict(target["card"])
+        for target in page_context.get("selectableTargets") or []:
+            if str(target.get("objectId", "")) == object_id and target.get("card"):
+                return dict(target["card"])
+        return None
+
+    @staticmethod
+    def _named_target(text: str, page_context: Dict[str, Any]) -> Optional[dict]:
+        match, _ = target_names.match_targets(text, page_context.get("selectableTargets") or [])
+        return target_names.object_reference(match) if match else None
+
+    def _fusion_with(self, fusion_data: dict, target: dict, source: str,
+                     page_context: Dict[str, Any]) -> dict:
+        reference = target_names.object_reference(target)
+        return {
+            **fusion_data, "success": True, "resolved_target": True, "arguments": reference,
+            "confidence": max(float(fusion_data.get("confidence") or 0.0), 0.9),
+            "needs_confirmation": False, "error_code": "", "error_message": "",
+            "target_card": self._target_card(reference["objectId"], page_context),
+            "target_source": source,
+        }
+
+    _PAST_REFERENCE = re.compile(r"刚才|刚刚|上一个|之前|前面那个|上次")
+
+    def _apply_memory_targets(
+        self, client_id: str, session_id: str, text: str, fusion_data: dict,
+        page_context: Dict[str, Any],
+    ) -> Tuple[dict, Dict[str, Any]]:
+        """Pointing/locking wins; else an object named in this sentence; else, for "刚才那个"
+        without pointing, the object from memory.  An elliptical follow-up ("那入库流量呢") gets
+        the remembered object only as a hint (memoryTarget), never as a bound action target."""
+        key = self._memory_key(client_id, session_id)
+        context: Dict[str, Any] = {
+            "memoryEnabled": True,
+            "conversationMemory": self.conversation_memory.prompt_view(key),
+            "memoryTarget": None,
+        }
+        if fusion_data["success"] and fusion_data["resolved_target"]:
+            return fusion_data, context
+        named = self._named_target(text, page_context)
+        if named:
+            return self._fusion_with(fusion_data, named, "named", page_context), context
+        remembered = self.conversation_memory.last_target(key)
+        if not fusion_data["success"]:
+            # Only an explicit reference to the past ("刚才那个水库") falls back to memory; "这个/这里"
+            # keep meaning what is being pointed at now (point-and-ask behaviour unchanged).
+            if (remembered and self._PAST_REFERENCE.search(text or "")
+                    and fusion_data["error_code"] in ("FUSION_NO_TARGET", "FUSION_WINDOW_EXPIRED")):
+                return self._fusion_with(fusion_data, remembered, "memory", page_context), context
+            return fusion_data, context
+        if remembered:
+            context["memoryTarget"] = remembered
+            card = self._target_card(remembered["objectId"], page_context)
+            if card:
+                context["targetCard"] = card
+                context["targetCardSource"] = "memory"
+        return fusion_data, context
+
+    @staticmethod
+    def _step_target(arguments: dict, page_context: Dict[str, Any]) -> Optional[dict]:
+        """A target the LLM put in arguments, accepted only if it is one of the page's objects."""
+        target = arguments.get("target") if isinstance(arguments, dict) else None
+        if not isinstance(target, dict):
+            return None
+        targets = page_context.get("selectableTargets") or []
+        for candidate in targets:
+            if str(candidate.get("objectId", "")) == str(target.get("objectId", "")) and candidate.get("objectId"):
+                return target_names.object_reference(candidate)
+        match, _ = target_names.match_targets(str(target.get("displayName", "")), targets)
+        return target_names.object_reference(match) if match else None
+
+    def _reset_conversation(
+        self, client_id: str, session_id: str, *, correlation_id: str = "",
+        conversation_id: str = "",
+    ) -> dict:
+        self.conversation_memory.clear(self._memory_key(client_id, session_id))
+        self._abort_client_plans(client_id, "对话已重新开始")
+        current = self.task_manager.get_current_task(client_id, session_id)
+        if current and current.current_state == self._task_state("CONFIRMING"):
+            # Starting over never executes a pending write; it only drops it.
+            self.confirmation_manager.cancel(current.task_id)
+            self._confirmed_write_tasks.pop(current.task_id, None)
+            self.task_manager.cancel_task(current.task_id, "conversation_reset")
+            self.execution_gate.mark_completed(current.task_id)
+        return self._chat_reply_response(
+            "好的，已清空刚才的对话记忆，我们重新开始。", conversation_id,
+            correlation_id=correlation_id, speech="好的，已清空对话记忆。")
+
+    def _memory_record(self, client_id: str, session_id: str, note: Dict[str, Any],
+                       response: Optional[dict]) -> None:
+        turn = MemoryTurn(user=str(note["text"]), target=note.get("target"))
+        message_type = (response or {}).get("type", "")
+        payload = (response or {}).get("payload") or {}
+        if message_type == "task.status" and not payload.get("actionName"):
+            output = payload.get("output") if isinstance(payload.get("output"), dict) else {}
+            turn.reply = str(output.get("speech") or payload.get("summary") or "")
+        elif message_type == "task.error":
+            turn.reply = "未执行：" + str(payload.get("errorMessage") or payload.get("errorCode") or "")
+        plan = self._plans.get(note.get("plan_id", ""))
+        task = self.task_manager.get_task(note.get("task_id", "")) if note.get("task_id") else None
+        if plan is not None:
+            turn.reply = turn.reply or plan.summary
+            turn.actions = [{"label": step.label, "status": step.status} for step in plan.steps]
+            self._memory_turn_by_plan[plan.plan_id] = turn
+            first_target = next((step.arguments.get("target") for step in plan.steps
+                                 if isinstance(step.arguments.get("target"), dict)), None)
+            if first_target and not turn.target:
+                turn.target = target_names.object_reference(first_target)
+        elif task is not None and message_type in ("confirmation.request", "action.invoke"):
+            status = "confirming" if message_type == "confirmation.request" else "running"
+            turn.actions = [{"label": step_label(task.selected_action, task.arguments or {}),
+                             "status": status}]
+            self._memory_turn_by_task[task.task_id] = turn
+            target = (task.arguments or {}).get("target")
+            if isinstance(target, dict) and target.get("objectId") and not turn.target:
+                turn.target = target_names.object_reference(target)
+        for mapping in (self._memory_turn_by_task, self._memory_turn_by_plan):
+            while len(mapping) > 64:
+                mapping.pop(next(iter(mapping)))
+        self.conversation_memory.add_turn(self._memory_key(client_id, session_id), turn)
+
+    def _note_task(self, task_id: str, status: str) -> None:
+        """Keep the text summary of an action's outcome in memory up to date."""
+        plan = self._plan_for_task(task_id)
+        if plan is not None:
+            self._plan_memory_sync(plan)
+            return
+        turn = self._memory_turn_by_task.get(task_id)
+        if turn and turn.actions:
+            turn.actions[0]["status"] = status
+
+    # ── Agentic: one sentence → ordered plan (AGENT_PLAN_ENABLED) ─────────────
+
+    def _start_plan(
+        self, client_id: str, session_id: str, text: str, resolution: Any,
+        resolved_target: Optional[dict], page_context: Dict[str, Any], fusion_data: dict,
+        reusable_task: Any, request_id: str, conversation_id: str, note: Dict[str, Any],
+    ) -> Optional[dict]:
+        """Check every step before anything runs; a plan that cannot run as a whole is refused."""
+        steps = []
+        previous_target = None
+        for number, (action_name, supplied) in enumerate(resolution.steps, start=1):
+            provider, error = self._resolve_action_provider(action_name)
+            if error:
+                return self._error(
+                    error, f"计划第{number}步：{self._provider_error_message(action_name, error)}，整句没有执行",
+                    correlation_id=request_id)
+            target = (self._step_target(supplied, page_context) or previous_target
+                      or (target_names.object_reference(resolved_target) if resolved_target else None))
+            if action_name in ("cesium.selectObject", "flood.runAnalysis") and not target:
+                return self._error(
+                    "FUSION_NO_TARGET",
+                    f"计划第{number}步没有可识别的对象，整句没有执行，请说出对象名称或用手势指向",
+                    correlation_id=request_id)
+            arguments = self._build_arguments(action_name, supplied, target)
+            valid, errors = self.action_catalog.validate_arguments(provider, action_name, arguments)
+            if not valid:
+                return self._error(
+                    "SCHEMA_INVALID",
+                    f"计划第{number}步参数不符合要求（{'; '.join(errors)[:120]}），整句没有执行",
+                    correlation_id=request_id)
+            if target:
+                previous_target = target
+            steps.append(PlanStep(action_name, arguments, provider, step_label(action_name, arguments)))
+        labels = "，再".join(step.label.replace("（需确认）", "") for step in steps)
+        plan = PlanRun(
+            plan_id=self._new_request_id("plan"), client_id=client_id, session_id=session_id,
+            summary=resolution.plan or f"先{labels}", thought=resolution.thought, steps=steps)
+        task = reusable_task or self.task_manager.create_task(
+            session_id, client_id, text, conversation_id=conversation_id)
+        if not reusable_task:
+            self._record_lifecycle("task.created", task, request_id=request_id, state="LISTENING")
+        task.user_input = text
+        task.resolved_intent = resolution.intent
+        self.execution_gate.bind_task(request_id, task.task_id)
+        self._plans[plan.plan_id] = plan
+        note["plan_id"] = plan.plan_id
+        logger.info("agent_plan_start plan_id=%s steps=%s", plan.plan_id,
+                    [step.action_name for step in steps])
+        return self._run_plan_step(
+            plan, task, request_id, ambiguous=bool(fusion_data.get("needs_confirmation")),
+            announce=True)
+
+    def _run_plan_step(self, plan: PlanRun, task: Any, correlation_id: str,
+                       ambiguous: bool = False, announce: bool = False) -> Optional[dict]:
+        step = plan.current
+        step.task_id = task.task_id
+        self._plan_by_task[task.task_id] = plan.plan_id
+        task.selected_action = step.action_name
+        task.arguments = dict(step.arguments)
+        if isinstance(step.arguments.get("target"), dict):
+            task.resolved_target = dict(step.arguments["target"])
+        descriptor = self.action_catalog.get_action(step.provider_client_id, step.action_name)
+        if descriptor is None:
+            message = self._provider_error_message(step.action_name, "ACTION_NOT_FOUND")
+            self.task_manager.set_error(task.task_id, self._error_code("ACTION_NOT_FOUND"), message)
+            response = self._error("ACTION_NOT_FOUND", message, task.task_id,
+                                   correlation_id=correlation_id)
+            response["_targetClientId"] = task.client_id
+            return self._with_plan_stop(response, task.task_id, "failed", "执行端不可用")
+        task.risk_level = descriptor.riskLevel
+        self._action_providers_by_task[task.task_id] = step.provider_client_id
+        if task.current_state == self._task_state("LISTENING"):
+            self.task_manager.transition(task.task_id, self._task_state("UNDERSTANDING"))
+        prefix = f"计划第{plan.index + 1}/{len(plan.steps)}步：" if len(plan.steps) > 1 else ""
+        response = self._confirm_or_invoke(
+            task.client_id, task, ambiguous and plan.index == 0, correlation_id,
+            summary_prefix=prefix)
+        if not response:
+            return None
+        if response.get("type") != "action.invoke":
+            # Steps after the first are started by the provider's action.result: route the
+            # confirmation / error back to the terminal that asked, not to the provider.
+            response.setdefault("_targetClientId", task.client_id)
+        if response.get("type") == "confirmation.request":
+            step.status = "confirming"
+            response["payload"]["plan"] = plan.snapshot()
+            if announce:
+                response["payload"]["thought"] = plan.thought
+        elif response.get("type") == "action.invoke":
+            step.status = "running"
+            response["_followUps"] = [self._plan_status(plan, task, correlation_id, announce)]
+        else:
+            response = self._with_plan_stop(response, task.task_id, "failed", "执行端拒绝")
+        self._plan_memory_sync(plan)
+        return response
+
+    def _plan_status(self, plan: PlanRun, task: Any, correlation_id: str,
+                     announce: bool = False) -> dict:
+        """Requester-side progress: the provider gets action.invoke, the terminal sees the plan."""
+        message = self._task_status(task, "EXECUTING", correlation_id=correlation_id)
+        step = plan.current
+        summary = (f"计划（共{len(plan.steps)}步）：{plan.summary}" if announce
+                   else f"第{plan.index + 1}/{len(plan.steps)}步：{step.label}")
+        message["payload"].update({
+            "actionName": step.action_name,
+            "summary": summary,
+            "output": {"thought": plan.thought, "speech": plan.speech() if announce else ""},
+            "plan": plan.snapshot(),
+        })
+        message["_targetClientId"] = task.client_id
+        return message
+
+    def _plan_for_task(self, task_id: str) -> Optional[PlanRun]:
+        return self._plans.get(self._plan_by_task.get(task_id, ""))
+
+    def _advance_plan(self, task: Any, correlation_id: str) -> Tuple[Optional[dict], list]:
+        plan = self._plan_for_task(task.task_id)
+        if plan is None or plan.state != "running":
+            return None, []
+        plan.current.status = "done"
+        if plan.index + 1 >= len(plan.steps):
+            plan.state = "done"
+            snapshot = plan.snapshot()
+            self._finish_plan(plan)
+            return snapshot, []
+        plan.index += 1
+        subtask = self.task_manager.create_subtask(task.task_id, task.user_input)
+        self._record_lifecycle("task.created", subtask, correlation_id=correlation_id,
+                               state="LISTENING")
+        follow_up = self._run_plan_step(plan, subtask, correlation_id)
+        return plan.snapshot(), [follow_up] if follow_up else []
+
+    def _stop_plan_for_task(self, task_id: str, status: str, reason: str) -> Optional[dict]:
+        plan = self._plan_for_task(task_id)
+        if plan is None or plan.state != "running":
+            return None
+        plan.stop(status, reason)
+        snapshot = plan.snapshot()
+        self._finish_plan(plan)
+        logger.info("agent_plan_stopped plan_id=%s step=%s status=%s reason=%s",
+                    plan.plan_id, plan.index + 1, status, reason)
+        return snapshot
+
+    def _with_plan_stop(self, response: dict, task_id: str, status: str, reason: str) -> dict:
+        """Stop the rest of the plan this task belongs to and say so in the same message."""
+        snapshot = self._stop_plan_for_task(task_id, status, reason)
+        if snapshot is None:
+            return response
+        payload = response.setdefault("payload", {})
+        payload["plan"] = snapshot
+        step = snapshot["steps"][snapshot["current"] - 1]
+        skipped = sum(1 for item in snapshot["steps"] if item["status"] == "skipped")
+        tail = f"，后续{skipped}步已停止、没有执行" if skipped else ""
+        note = f"计划第{snapshot['current']}/{snapshot['total']}步（{step['label']}）{step['statusLabel']}{tail}"
+        if response.get("type") == "task.error":
+            payload["errorMessage"] = f"{note}：{payload.get('errorMessage', '')}"
+        else:
+            payload["summary"] = note + "。"
+        return response
+
+    def _abort_client_plans(self, client_id: str, reason: str) -> None:
+        for plan in [plan for plan in self._plans.values() if plan.client_id == client_id]:
+            for step in plan.steps[plan.index + 1:]:
+                if step.status == "planned":
+                    step.status = "skipped"
+            plan.state, plan.stop_reason = "stopped", reason
+            self._finish_plan(plan)
+
+    def _finish_plan(self, plan: PlanRun) -> None:
+        self._plan_memory_sync(plan)
+        self._memory_turn_by_plan.pop(plan.plan_id, None)
+        self._plans.pop(plan.plan_id, None)
+        for step in plan.steps:
+            if step.task_id:
+                self._plan_by_task.pop(step.task_id, None)
+
+    def _plan_memory_sync(self, plan: PlanRun) -> None:
+        turn = self._memory_turn_by_plan.get(plan.plan_id)
+        if turn is not None:
+            turn.actions = [{"label": step.label, "status": step.status} for step in plan.steps]
+
     def _split_correction_while_confirming(
         self, client_id: str, session_id: str, text: str,
         request_id: str, conversation_id: str,
@@ -644,6 +1115,8 @@ class RuntimeContainer:
             return text
         self.confirmation_manager.cancel(current.task_id)
         self._confirmed_write_tasks.pop(current.task_id, None)
+        self._stop_plan_for_task(current.task_id, "cancelled", "用户纠正")
+        self._note_task(current.task_id, "cancelled")
         self.task_manager.cancel_task(current.task_id, "corrected_before_confirmation")
         self.execution_gate.mark_completed(current.task_id)
         self._record_lifecycle(
@@ -727,10 +1200,11 @@ class RuntimeContainer:
                 "confirmation request missing or expired",
             )
             self.execution_gate.mark_completed(task_id)
-            return self._error(
+            self._note_task(task_id, "expired")
+            return self._with_plan_stop(self._error(
                 "CONFIRMATION_EXPIRED", "确认请求不存在或已过期", task_id,
                 correlation_id=request_id,
-            )
+            ), task_id, "expired", "确认已过期")
         if not record.accepted:
             self.task_manager.cancel_task(task_id, "confirmation_denied")
             self.execution_gate.mark_completed(task_id)
@@ -738,7 +1212,10 @@ class RuntimeContainer:
                 "confirmation.response", task, request_id=request_id,
                 action_name=task.selected_action, state="CANCELLED",
             )
-            return self._task_status(task, "CANCELLED", correlation_id=request_id)
+            self._note_task(task_id, "cancelled")
+            return self._with_plan_stop(
+                self._task_status(task, "CANCELLED", correlation_id=request_id),
+                task_id, "cancelled", "确认被拒绝")
         confirmed_arguments = json.dumps(record.arguments, sort_keys=True, separators=(",", ":"))
         current_arguments = json.dumps(task.arguments, sort_keys=True, separators=(",", ":"))
         if record.action_name != task.selected_action or confirmed_arguments != current_arguments:
@@ -748,16 +1225,28 @@ class RuntimeContainer:
                 "confirmed action or arguments changed",
             )
             self.execution_gate.mark_completed(task_id)
-            return self._error(
+            self._note_task(task_id, "failed")
+            return self._with_plan_stop(self._error(
                 "CONFIRMATION_EXPIRED", "确认后动作或参数已变更", task_id,
                 correlation_id=request_id,
-            )
+            ), task_id, "failed", "确认后动作或参数已变更")
         self._confirmed_write_tasks[task_id] = (record.action_name, confirmed_arguments)
         self._record_lifecycle(
             "confirmation.response", task, request_id=request_id,
             action_name=task.selected_action, state="CONFIRMING",
         )
-        return self._invoke_task(client_id, task, correlation_id=request_id)
+        response = self._invoke_task(client_id, task, correlation_id=request_id)
+        plan = self._plan_for_task(task_id)
+        if response and response.get("type") == "action.invoke":
+            self._note_task(task_id, "running")
+            if plan is not None:
+                plan.current.status = "running"
+                self._plan_memory_sync(plan)
+                response["_followUps"] = [self._plan_status(plan, task, request_id)]
+        elif response and response.get("type") == "task.error":
+            self._note_task(task_id, "failed")
+            response = self._with_plan_stop(response, task_id, "failed", "执行端拒绝")
+        return response
 
     def _invoke_task(
         self, client_id: str, task: Any, correlation_id: str = ""
@@ -914,7 +1403,9 @@ class RuntimeContainer:
             )
             response["_targetClientId"] = task.client_id
             self._action_providers_by_task.pop(task_id, None)
-            return response
+            self._note_task(task_id, "failed")
+            return self._with_plan_stop(
+                response, task_id, "failed", f"执行失败：{payload.get('error') or 'unknown'}")
 
         if action_name == "flood.runAnalysis":
             output = payload.get("output") or {}
@@ -930,7 +1421,9 @@ class RuntimeContainer:
                 )
                 response["_targetClientId"] = task.client_id
                 self._action_providers_by_task.pop(task_id, None)
-                return response
+                self._note_task(task_id, "failed")
+                return self._with_plan_stop(
+                    response, task_id, "failed", "执行失败：真实分析接口未返回 analysis")
             task.selected_action = "flood.showRange"
             task.arguments = {"analysis": analysis}
             return self._invoke_task(
@@ -975,6 +1468,12 @@ class RuntimeContainer:
             client_id,
             task_id,
         )
+        self._note_task(task_id, "done")
+        snapshot, follow_ups = self._advance_plan(task, result_request_id)
+        if snapshot is not None:
+            response["payload"]["plan"] = snapshot
+        if follow_ups:
+            response["_followUps"] = follow_ups
         return response
 
     def _handle_control(
@@ -1056,7 +1555,8 @@ class RuntimeContainer:
             correlation_id=correlation_id,
         )
         response["_targetClientId"] = task.client_id
-        return response
+        self._note_task(task_id, "expired")
+        return self._with_plan_stop(response, task_id, "expired", "确认超时")
 
     def _cancel_task(
         self, client_id: str, task_id: str, correlation_id: str = ""
@@ -1071,7 +1571,10 @@ class RuntimeContainer:
         self._confirmed_write_tasks.pop(task_id, None)
         self.task_manager.cancel_task(task_id)
         self.execution_gate.mark_completed(task_id)
-        return self._task_status(task, "CANCELLED", correlation_id=correlation_id)
+        self._note_task(task_id, "cancelled")
+        return self._with_plan_stop(
+            self._task_status(task, "CANCELLED", correlation_id=correlation_id),
+            task_id, "cancelled", "用户取消")
 
     def _correct_task(
         self,
@@ -1121,6 +1624,8 @@ class RuntimeContainer:
             )
         self.confirmation_manager.cancel(task_id)
         self._confirmed_write_tasks.pop(task_id, None)
+        self._stop_plan_for_task(task_id, "cancelled", "用户纠正")
+        self._note_task(task_id, "cancelled")
         if task.current_state == self._task_state("EXECUTING"):
             self.task_manager.cancel_task(task_id, "user_corrected_during_execution")
             self.execution_gate.mark_completed(task_id)

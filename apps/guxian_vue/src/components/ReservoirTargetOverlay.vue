@@ -14,10 +14,10 @@
           <strong>{{ target.displayName || target.name }}</strong>
         </header>
         <div class="reservoir-preview-grid">
-          <span>状态</span><b>{{ statusText }}</b>
-          <span>水位</span><b>{{ valueText(snapshot.level, 'm') }}</b>
-          <span>入库流量</span><b>{{ valueText(snapshot.inflow, 'm³/s') }}</b>
-          <span>数据</span><b>{{ dataSourceText }}</b>
+          <span>状态</span><b>{{ card.status }}</b>
+          <span>水位</span><b>{{ card.levelText }}</b>
+          <span>入库流量</span><b>{{ card.inflowText }}</b>
+          <span>数据</span><b>{{ card.dataSource }}</b>
         </div>
         <footer>
           <span v-if="isLocked">请询问关于{{ target.displayName || target.name }}的问题</span>
@@ -30,6 +30,8 @@
 </template>
 
 <script>
+import { reservoirCardData } from '../services/reservoirCardData.js'
+
 export default {
   name: 'ReservoirTargetOverlay',
   props: {
@@ -43,28 +45,13 @@ export default {
         ? this.interaction.selectedTarget
         : this.interaction.hoverTarget
     },
-    targetData() { return (this.target && (this.target.data || this.target.businessData)) || {} },
-    snapshot() { return this.targetData.snapshot || {} },
-    statusText() {
-      return this.targetData.status
-        || this.targetData.warning
-        || this.targetData.alarm
-        || this.snapshot.status
-        || '暂无结构化预警'
-    },
-    dataSourceText() {
-      return String(this.targetData.sourceLevel || '').includes('demo') ? '演示数据' : '现有目录'
-    },
+    // 与上报给语音 Runtime 的卡片数据同源（services/reservoirCardData.js）
+    card() { return reservoirCardData(this.target) || {} },
     overlayStyle() {
       const point = this.interaction.screenPosition || { x: 0, y: 0 }
       const left = Math.max(12, Math.min(window.innerWidth - 320, point.x + 22))
       const top = Math.max(72, Math.min(window.innerHeight - 190, point.y - 26))
       return { left: `${left}px`, top: `${top}px` }
-    },
-  },
-  methods: {
-    valueText(value, unit) {
-      return value === null || value === undefined || value === '' ? '暂无实时数据' : `${value} ${unit}`
     },
   },
 }

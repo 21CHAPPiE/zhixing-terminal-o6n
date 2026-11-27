@@ -325,7 +325,8 @@ class LocalWSServer:
         self._clients_by_id[client_id] = ws
         if self._runtime and self._runtime.enabled:
             self._runtime.client_registry.register(
-                client_id, session_id, self._request_origin(ws)
+                client_id, session_id, self._request_origin(ws),
+                str((query.get("clientRole") or [""])[0] or ""),  # role: 同一终端的页面共享语音上下文
             )
         logger.info(
             f"🔗 WebSocket 客户端已连接: {client_id} "
@@ -511,6 +512,17 @@ class LocalWSServer:
     ) -> None:
         """Deliver a Runtime response to its explicit client route."""
         outbound = dict(response)
+        follow_ups = outbound.pop("_followUps", None) or []
+        if follow_ups:
+            # A multi-step plan: one provider result also starts the next step and updates the
+            # requesting terminal.  Each message keeps its own route; one failed send does not
+            # swallow the others.
+            for item in [outbound, *follow_ups]:
+                try:
+                    await self._send_runtime_response(item, source_ws, source_client_id)
+                except Exception as e:
+                    logger.warning(f"Runtime 后续消息发送失败 type={item.get('type', '')}: {e}")
+            return
         target_client_id = str(
             outbound.pop("_targetClientId", "") or source_client_id
         )

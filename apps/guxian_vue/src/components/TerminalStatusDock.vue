@@ -6,7 +6,11 @@
       </span>
       <span class="terminal-heading">
         <strong>O6N 多模态终端</strong>
-        <small>{{ endpointLabel }}</small>
+        <!-- 名称与 IP 分开：IP 不拆行，一行放不下时整段 IP 落到被裁掉的第二行（即不显示） -->
+        <small class="terminal-endpoint" :title="endpointLabel">
+          <span class="endpoint-name">{{ endpointName }}</span>
+          <span v-if="endpointIp" class="endpoint-ip">· {{ endpointIp }}</span>
+        </small>
       </span>
       <span class="phase-badge"><i></i>{{ phaseLabel }}</span>
       <span class="collapse-mark" aria-hidden="true">{{ collapsed ? '＋' : '－' }}</span>
@@ -123,11 +127,16 @@ export default {
         offline: '终端离线',
       }[this.phase]
     },
-    endpointLabel() {
+    endpointName() {
       const device = this.status.device || {}
-      const name = device.name || device.hostname || this.terminal.device_id || '等待局域网发现'
-      const ip = device.ip || device.host
-      return ip ? `${name} · ${ip}` : name
+      return device.name || device.hostname || this.terminal.device_id || '等待局域网发现'
+    },
+    endpointIp() {
+      const device = this.status.device || {}
+      return device.ip || device.host || ''
+    },
+    endpointLabel() {
+      return this.endpointIp ? `${this.endpointName} · ${this.endpointIp}` : this.endpointName
     },
     gestureHealthy() {
       const backendReady = Boolean(this.terminal.gesture && this.terminal.gesture.running)
@@ -281,7 +290,26 @@ export default {
 .terminal-heading small {
   color: rgba(214, 236, 255, 0.72);
   font-size: 14px;
-  word-break: break-all;
+}
+/* 单行：名称过长时省略号；IP 整体不拆分，放不下时换到被裁掉的第二行，不再出现“19 / 2.168…” */
+.terminal-endpoint {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 4px;
+  height: 18px;
+  line-height: 18px;
+  overflow: hidden;
+}
+.endpoint-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.endpoint-ip {
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 .phase-badge {

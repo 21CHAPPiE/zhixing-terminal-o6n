@@ -568,5 +568,70 @@ await test('scrolling a non-scrollable region emits feedback instead of moving t
   document.elementFromPoint = () => null
 })
 
+await test('pinch on the registered Cesium canvas runs the map click handler, not a DOM click', () => {
+  const service = new GestureService()
+  const events = []
+  const canvas = {
+    tagName: 'CANVAS', className: '', id: '',
+    closest: () => null,
+    focus: () => {},
+    dispatchEvent: event => { events.push(event.type); return true },
+  }
+  const calls = []
+  const unregister = service.registerClickTarget(canvas, call => calls.push(call))
+  document.elementFromPoint = () => canvas
+  service._triggerClick(812, 431)
+  assert.deepEqual(calls.map(({ clientX, clientY, target }) => [clientX, clientY, target]), [[812, 431, canvas]])
+  assert.deepEqual(events, [], 'Cesium ignores DOM click; no synthetic event may be sent instead')
+
+  unregister()
+  service._triggerClick(812, 431)
+  assert.equal(calls.length, 1)
+  assert.deepEqual(events, ['click'])
+  service.disconnect()
+  document.elementFromPoint = () => null
+})
+
+await test('HTML buttons over the map still receive exactly one DOM click', () => {
+  const service = new GestureService()
+  const canvas = { tagName: 'CANVAS', closest: () => null, dispatchEvent: () => true }
+  const mapCalls = []
+  service.registerClickTarget(canvas, call => mapCalls.push(call))
+  const events = []
+  const button = {
+    tagName: 'BUTTON', className: 'action-btn', id: 'unlock',
+    classList: { contains: () => false },
+    closest: selector => selector === '.el-select' ? null : button,
+    querySelector: () => null,
+    focus: () => {},
+    dispatchEvent: event => { events.push([event.type, event.clientX, event.clientY, event.bubbles]); return true },
+  }
+  document.elementFromPoint = () => button
+  service._triggerClick(100, 200)
+  assert.deepEqual(events, [['click', 100, 200, true]])
+  assert.equal(mapCalls.length, 0)
+  service.disconnect()
+  document.elementFromPoint = () => null
+})
+
+await test('a throwing map handler does not break later clicks', () => {
+  const service = new GestureService()
+  const canvas = { tagName: 'CANVAS', closest: () => null, dispatchEvent: () => true }
+  let calls = 0
+  service.registerClickTarget(canvas, () => { calls += 1; throw new Error('pick failed') })
+  document.elementFromPoint = () => canvas
+  const warn = console.warn
+  console.warn = () => {}
+  try {
+    service._triggerClick(1, 1)
+    service._triggerClick(1, 1)
+  } finally {
+    console.warn = warn
+  }
+  assert.equal(calls, 2)
+  service.disconnect()
+  document.elementFromPoint = () => null
+})
+
 console.log(`\n${passed} passed, ${failed} failed, ${passed + failed} total`)
 if (failed > 0) process.exit(1)

@@ -1,6 +1,12 @@
 export const POINTER_TARGET_MIN_CONFIDENCE = 0.5
 export const POINTER_TARGET_TTL_MS = 1500
 export const POINTER_TARGET_REFRESH_MS = 750
+// Cesium 拾取要重绘拾取缓冲区，原来每个手势帧（约 30 Hz）都拾取一次。现在：
+// 两次拾取至少间隔 100 ms（每秒最多 10 次）；光标移动不到 4 px 时沿用上次结果，
+// 但最多沿用 500 ms（相机飞行/图层变化后仍能及时更新）。
+export const POINTER_PICK_INTERVAL_MS = 100
+export const POINTER_PICK_MIN_MOVE_PX = 4
+export const POINTER_PICK_MAX_AGE_MS = 500
 
 function normalizeTimestamp(value, fallback) {
   const parsed = Number(value)
@@ -24,6 +30,9 @@ export class GesturePointerBinding {
     minConfidence = POINTER_TARGET_MIN_CONFIDENCE,
     ttlMs = POINTER_TARGET_TTL_MS,
     refreshMs = POINTER_TARGET_REFRESH_MS,
+    pickIntervalMs = POINTER_PICK_INTERVAL_MS,
+    pickMinMovePx = POINTER_PICK_MIN_MOVE_PX,
+    pickMaxAgeMs = POINTER_PICK_MAX_AGE_MS,
     now = () => Date.now(),
     setTimer = (callback, delay) => setTimeout(callback, delay),
     clearTimer = timer => clearTimeout(timer),
@@ -33,6 +42,10 @@ export class GesturePointerBinding {
     this.minConfidence = minConfidence
     this.ttlMs = ttlMs
     this.refreshMs = refreshMs
+    this.pickIntervalMs = pickIntervalMs
+    this.pickMinMovePx = pickMinMovePx
+    this.pickMaxAgeMs = pickMaxAgeMs
+    this.lastPick = null  // { x, y, at, target }
     this.now = now
     this.setTimer = setTimer
     this.clearTimer = clearTimer
@@ -74,13 +87,7 @@ export class GesturePointerBinding {
     }
 
     let target = validTarget(frame.resolvedTarget) ? frame.resolvedTarget : null
-    if (!target) {
-      try {
-        target = scene.assistantPickPointerTarget(screenX, screenY)
-      } catch (_) {
-        target = null
-      }
-    }
+    if (!target) target = this._throttledPick(scene, screenX, screenY, now)
     if (!validTarget(target)) return this.clear('no_business_target', false, timestamp)
 
     this.lastSeenAt = now
@@ -105,7 +112,27 @@ export class GesturePointerBinding {
     return { status: 'reported', target }
   }
 
+  _throttledPick(scene, screenX, screenY, now) {
+    const cached = this.lastPick
+    if (cached) {
+      const age = now - cached.at
+      const moved = Math.hypot(screenX - cached.x, screenY - cached.y)
+      if (age < this.pickIntervalMs) return cached.target
+      if (moved < this.pickMinMovePx && age < this.pickMaxAgeMs) return cached.target
+    }
+    let target = null
+    try {
+      target = scene.assistantPickPointerTarget(screenX, screenY)
+    } catch (_) {
+      target = null
+    }
+    this.lastPick = { x: screenX, y: screenY, at: now, target }
+    return target
+  }
+
   clear(reason = 'cleared', force = false, timestamp = this.now()) {
+    // 拾取未命中时保留缓存（避免每帧重拾）；其他原因清空，下一帧重新拾取
+    if (reason !== 'no_business_target') this.lastPick = null
     this._cancelExpiry()
     const shouldPublish = force || !this.hasPublished || Boolean(this.lastTargetKey)
     this.lastTargetKey = ''
@@ -131,6 +158,7 @@ export class GesturePointerBinding {
   }
 
   dispose() {
+    this.lastPick = null
     this._cancelExpiry()
   }
 

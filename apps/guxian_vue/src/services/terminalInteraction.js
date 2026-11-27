@@ -21,7 +21,8 @@ export class TerminalInteraction {
     Object.assign(this, { session, gesture, voice, assistant, connectAssistant,
       disconnectAssistant, connectMedia, context, onChange, onFeedback, now, setIntervalFn, clearIntervalFn })
     this.state = { protocolReady: false, control: 'offline', audio: 'idle',
-      error: '', task: null, confirmation: null, cursor: null, awaitingReply: false }
+      error: '', task: null, confirmation: null, cursor: null, awaitingReply: false, plan: null }
+    this.announcedPlans = new Set()
     this.unsubscribers = []
     this.active = false
     this.connecting = false
@@ -59,6 +60,12 @@ export class TerminalInteraction {
       this.emit({ protocolReady: false, confirmation: null, cursor: null, awaitingReply: false, error: '助手连接已断开，正在重连' })
     }))
     this.unsubscribers.push(this.assistant.onProtocolMessage(message => this.receive(message)))
+    if (typeof this.gesture.onAction === 'function') {
+      // Two-fist exit = back to standby: the Runtime forgets the conversation memory.
+      this.unsubscribers.push(this.gesture.onAction(action => {
+        if (action === 'exit_system') this.resetConversation()
+      }))
+    }
     return this.connect()
   }
 
@@ -115,14 +122,24 @@ export class TerminalInteraction {
       this.assistant.updateContext({ route: '/guxian/', clientRole: 'local_terminal',
         selectedObject: null, activePanel: null, activeLayers: [] })
     } else if (message.type === 'confirmation.request') {
-      this.emit({ confirmation: payload, error: '', awaitingReply: false })
+      const plan = payload.plan || this.state.plan
+      this.emit({ confirmation: payload, error: '', awaitingReply: false, plan,
+        ...(payload.thought ? { thought: payload.thought } : {}) })
       this.onFeedback({ text: payload.humanReadableSummary || '操作需要确认', pending: false })
+      this.announcePlan(payload.plan)
       if (this.voice.queuedTTS) Promise.resolve(this.voice.speak('请确认是否执行')).catch(() => {})
     } else if (message.type === 'task.status') {
-      const terminal = ['COMPLETED', 'ERROR', 'FAILED', 'CANCELLED', 'CANCELED', 'UNDONE'].includes(payload.state)
-      this.emit({ task: payload, confirmation: null, error: '', thought: payload.output?.thought || '', awaitingReply: !terminal })
-      this.onFeedback({ text: payload.summary || payload.state, thought: payload.output?.thought || '', pending: !terminal })
-      if (payload.state === 'COMPLETED' && payload.summary) {
+      const plan = payload.plan || null
+      // An intermediate step of a running plan is not the end of the turn.
+      const planRunning = Boolean(plan && plan.state === 'running')
+      const terminal = !planRunning && ['COMPLETED', 'ERROR', 'FAILED', 'CANCELLED', 'CANCELED', 'UNDONE'].includes(payload.state)
+      const thought = payload.output?.thought || plan?.thought || ''
+      this.emit({ task: payload, confirmation: null, error: '', thought, awaitingReply: !terminal,
+        ...(plan ? { plan } : {}) })
+      this.onFeedback({ text: payload.summary || payload.state, thought, pending: !terminal })
+      if (this.announcePlan(plan)) {
+        // The plan's short spoken description replaces the first step's progress line.
+      } else if (payload.state === 'COMPLETED' && payload.summary && !planRunning) {
         // Half duplex: do not feed terminal speech back into the ASR input.
         if (!this.voice.queuedTTS) this.voice.stopListening()
         Promise.resolve(this.voice.speak(payload.summary, { speech: payload.output?.speech })).then(ok => {
@@ -140,7 +157,8 @@ export class TerminalInteraction {
       // An unrelated utterance refused while a confirmation is still pending must not hide it.
       const keepConfirmation = payload.errorCode === 'TASK_STATE_INVALID'
         && this.state.confirmation && this.state.confirmation.taskId === payload.taskId
-      this.emit({ error, confirmation: keepConfirmation ? this.state.confirmation : null, awaitingReply: false })
+      this.emit({ error, confirmation: keepConfirmation ? this.state.confirmation : null, awaitingReply: false,
+        ...(payload.plan ? { plan: payload.plan } : {}) })
       this.onFeedback({ text: error, pending: false, error: true })
       if (payload.errorCode === 'CONFIRMATION_EXPIRED' && this.voice.queuedTTS) {
         Promise.resolve(this.voice.speak('确认已超时，已取消')).catch(() => {})
@@ -163,7 +181,24 @@ export class TerminalInteraction {
     this.activeSpeechRequest = metadata.requestId
     this.assistant.reportSpeechTranscript(value, true, language, metadata)
     this.submittedAt = this.now()
-    this.emit({ awaitingReply: true })
+    this.emit({ awaitingReply: true, plan: null })
+    return true
+  }
+
+  // Speak a new plan's one-line description once (AGENT_PLAN_ENABLED on the Runtime).
+  announcePlan(plan) {
+    if (!plan || !plan.planId || !plan.speech || this.announcedPlans.has(plan.planId)) return false
+    this.announcedPlans.add(plan.planId)
+    if (this.announcedPlans.size > 32) this.announcedPlans.delete(this.announcedPlans.values().next().value)
+    if (!this.voice.queuedTTS) this.voice.stopListening()
+    Promise.resolve(this.voice.speak(plan.speech)).catch(() => {})
+    return true
+  }
+
+  resetConversation() {
+    this.emit({ plan: null })
+    if (!this.state.protocolReady || !this.assistant.isConnected) return false
+    this.assistant.updateContext({ conversationReset: this.now() })
     return true
   }
 

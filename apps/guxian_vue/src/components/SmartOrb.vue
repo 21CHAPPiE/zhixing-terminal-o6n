@@ -30,7 +30,7 @@
         <div class="panel-body" ref="chatBody">
           <div v-for="(msg, i) in chatHistory" :key="i"
                :class="['chat-msg', msg.role === 'user' ? 'msg-user' : 'msg-ai']">
-            <div class="msg-bubble">{{ msg.text }}<small v-if="msg.thought" class="reply-thought">理解：{{ msg.thought }}</small></div>
+            <div class="msg-bubble">{{ msg.text }}<small v-if="msg.thought" class="reply-thought">思考过程：{{ msg.thought }}</small></div>
           </div>
           <div v-if="isThinking" class="typing-indicator">
             <span></span><span></span><span></span>

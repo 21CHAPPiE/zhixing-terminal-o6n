@@ -7,6 +7,9 @@ MultimodalFusionEngine - 跨模态融合引擎
 3. 将指代词绑定到最近可靠的pointer target
 4. 若无可靠对象，不猜测
 5. 多候选对象时生成confirmation.request
+6. 页面已锁定目标（握拳锁定，解除前有效）时，指代词优先解析到锁定目标
+7. 同一台终端的终端页（负责语音）可以读取业务大屏的锁定目标和指向（只读，见
+   ContextStore.linked_contexts）；本页自己的状态优先
 """
 
 from __future__ import annotations
@@ -95,6 +98,9 @@ class FusionResult:
     needs_confirmation: bool = False
     error_code: str = ""
     error_message: str = ""
+    # 目标的悬停卡片数据（水位、入库流量、数据来源等），由页面上报，回答状态时原样使用
+    target_card: Optional[Dict[str, Any]] = None
+    target_source: str = ""  # "locked" / "pointer" / "linked_locked" / "linked_pointer"
 
     def __post_init__(self):
         if self.arguments is None:
@@ -108,7 +114,8 @@ class MultimodalFusionEngine:
         self._context_store = context_store
         self._fusion_window_s = fusion_window_ms / 1000.0
 
-    def fuse(self, client_id: str, speech_text: str, session_id: str = "") -> FusionResult:
+    def fuse(self, client_id: str, speech_text: str, session_id: str = "",
+             client_role: str = "") -> FusionResult:
         """
         融合语音文本与最近手势指向。
 
@@ -139,19 +146,50 @@ class MultimodalFusionEngine:
                 confidence=0.5,
             )
 
-        # 3. 获取最近的pointer target
-        pointer = self._context_store.get_pointer(client_id, session_id)
-        if (not pointer or pointer.confidence < MIN_POINTER_CONFIDENCE
-                or not pointer.object_id or not pointer.display_name):
+        own = self._context_store.get_context(client_id, session_id)
+        linked = self._context_store.linked_contexts(client_id, session_id, client_role)
+
+        # 3. 锁定目标：握拳锁定后一直有效，直到页面解除锁定（不受 1.5 秒窗口限制）
+        for ctx, source in [(own, "locked"), *((peer, "linked_locked") for peer in linked)]:
+            locked = ctx.locked_target
+            if locked and locked.get("objectId") and locked.get("displayName"):
+                logger.info(f"融合成功: 指代词'{deictic}' → 锁定目标'{locked['displayName']}' ({source})")
+                return FusionResult(
+                    success=True,
+                    intent=speech_text,
+                    resolved_target=PointerTarget(
+                        object_id=locked["objectId"], object_type=locked.get("objectType", ""),
+                        display_name=locked["displayName"], confidence=1.0),
+                    arguments={
+                        "objectId": locked["objectId"],
+                        "objectType": locked.get("objectType", ""),
+                        "displayName": locked["displayName"],
+                    },
+                    confidence=1.0,
+                    target_card=dict(locked.get("card") or {}) or None,
+                    target_source=source,
+                )
+
+        # 4. 最近的可靠指向：本页优先，其次同一终端的其他页面
+        def usable(ctx):
+            pointer = ctx.last_pointer
+            return bool(pointer and pointer.confidence >= MIN_POINTER_CONFIDENCE
+                        and pointer.object_id and pointer.display_name)
+
+        chosen, source = (own, "pointer") if usable(own) else (None, "")
+        if chosen is None:
+            chosen = next((peer for peer in linked if usable(peer)), None)
+            source = "linked_pointer" if chosen else ""
+        if chosen is None:
             return FusionResult(
                 success=False,
                 error_code="FUSION_NO_TARGET",
                 error_message=f"语音包含指代词'{deictic}'，但无可靠指向对象",
             )
+        pointer = chosen.last_pointer
 
-        # 4. 检查时间窗口
-        ctx = self._context_store.get_context(client_id, session_id)
-        pointer_age = time.time() - ctx.last_pointer_time
+        # 5. 检查时间窗口
+        pointer_age = time.time() - chosen.last_pointer_time
         if pointer_age > self._fusion_window_s:
             return FusionResult(
                 success=False,
@@ -159,11 +197,13 @@ class MultimodalFusionEngine:
                 error_message=f"手势指向已过期({pointer_age:.1f}s > {self._fusion_window_s}s窗口)",
             )
 
-        # 5. 绑定指代词到pointer target
+        # 6. 绑定指代词到pointer target
         logger.info(
             f"融合成功: 指代词'{deictic}' → 对象'{pointer.display_name}' "
-            f"(confidence={pointer.confidence:.2f})"
+            f"(confidence={pointer.confidence:.2f}, {source})"
         )
+        hover = chosen.hover_target or {}
+        card = hover.get("card") if hover.get("objectId") == pointer.object_id else None
 
         return FusionResult(
             success=True,
@@ -176,6 +216,8 @@ class MultimodalFusionEngine:
             },
             confidence=pointer.confidence,
             needs_confirmation=len(pointer.candidates) > 1,
+            target_card=dict(card) if card else None,
+            target_source=source,
         )
 
     def _match_control_command(self, text: str) -> Optional[str]:

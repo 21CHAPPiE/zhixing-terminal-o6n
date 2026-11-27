@@ -77,6 +77,11 @@
       <div><span>Control:</span> <b>{{ cursorState.controlEnabled ? 'ENABLED' : 'DISABLED' }}</b></div>
     </div>
 
+    <!-- ?debug=1：大屏帧率与最近一次拾取耗时（截图对比用），默认不显示 -->
+    <div v-if="perfOverlayVisible" class="dashboard-perf-overlay">
+      大屏 {{ perfStats.fps }} FPS · 拾取 {{ perfStats.pickMs }} ms（{{ perfStats.pickKind || '—' }}）· {{ perfStats.picksPerSec }} 次/秒
+    </div>
+
     <transition name="fade">
       <div v-if="gestureToast" class="gesture-toast">{{ gestureToast }}</div>
     </transition>
@@ -117,6 +122,7 @@ import { multimodalContext } from './services/multimodalContext.js'
 import { fetchBuildInfo } from './utils/buildInfo.js'
 import { localTerminalContext } from './services/terminalInteraction.js'
 import { RemoteVoiceState, VOICE_STATE_TOPIC } from './services/voiceStateSync.js'
+import { pickStats } from './services/dashboardPerf.js'
 
 export default {
   name: 'App',
@@ -177,6 +183,8 @@ export default {
       debugOverlayVisible: false,
       // 演示时隐藏“连接诊断”入口；地址加 ?debug=1 才显示（只影响显示）
       connectionDiagnosticsVisible: /[?&]debug=1(?:&|#|$)/.test(`${window.location.search}${window.location.hash}`),
+      perfOverlayVisible: /[?&]debug=1(?:&|#|$)/.test(`${window.location.search}${window.location.hash}`),
+      perfStats: { fps: '—', pickMs: '—', pickKind: '', picksPerSec: 0 },
       reservoirInteraction: {
         state: 'FREE',
         hoverTarget: null,
@@ -255,6 +263,9 @@ export default {
       _activeSpeechRequest: null,
       _retiredSpeechRequests: new Set(),
       _gesturePointerBinding: null,
+      _unregisterMapClick: null,
+      _perfRaf: null,
+      _perfTimer: null,
       _destroyed: false,
       _reservoirResolver: new ReservoirTargetResolver({
         getTargets: () => {
@@ -271,6 +282,7 @@ export default {
   mounted() {
     this._loadBuildInfo()
     this._configureBoardSpeech()
+    if (this.perfOverlayVisible) this._startPerfOverlay()
     this._terminalUnsubscribe = this.terminalSession.subscribe('status', this._onTerminalStatus)
     // Display only: the floating orb mirrors the voice-owner terminal's state (listening /
     // thinking / speaking / awaiting confirmation). Voice itself stays on the terminal.
@@ -503,6 +515,10 @@ export default {
 
       this._gestureActionHandler = (action) => {
         if (action === 'fist_hold') this._lockReservoirTarget()
+        if (action === 'exit_system' && this.assistantConnected && typeof this.assistant?.updateContext === 'function') {
+          // Back to standby: the Runtime forgets the conversation memory (AGENT_MEMORY_ENABLED).
+          this.assistant.updateContext({ conversationReset: Date.now() })
+        }
         const toastMap = {
           fist_hold: '握拳 · 唤醒语音',
           voice_toggle: '语音 · 开始/停止聆听',
@@ -524,6 +540,7 @@ export default {
         if (window.viewer) {
           this.gesture.bindCesiumViewer(window.viewer)
           this.gesture.enable3DControl(true)
+          this._registerMapClick()
           this._startAssistantContextReporting()
           clearInterval(this._cesiumTimer)
           this._cesiumTimer = null
@@ -532,6 +549,38 @@ export default {
           this._cesiumTimer = null
         }
       }, 500)
+    },
+    // 手势“点击”落在地图画布上时，按屏幕上看到的光标位置（吸附到水库时就是水库图标处）
+    // 走地图自己的拾取和选中逻辑，效果与鼠标点击该位置相同。
+    _registerMapClick() {
+      const scene = this.$refs.cesiumScene
+      const canvas = scene && typeof scene.getMapCanvas === 'function' ? scene.getMapCanvas() : null
+      if (!canvas || typeof this.gesture.registerClickTarget !== 'function') return
+      if (this._unregisterMapClick) this._unregisterMapClick()
+      this._unregisterMapClick = this.gesture.registerClickTarget(canvas, ({ clientX, clientY }) => {
+        const interaction = this.reservoirInteraction || {}
+        const hover = interaction.state && interaction.state !== 'FREE' ? interaction.hoverTarget : null
+        const x = hover ? this.cursorX : clientX
+        const y = hover ? this.cursorY : clientY
+        return scene.simulateMapClick(x, y, { targetKey: hover ? hover.key : '' })
+      })
+    },
+    _startPerfOverlay() {
+      let frames = 0
+      let lastPicks = pickStats().pickCount
+      const tick = () => { frames += 1; this._perfRaf = requestAnimationFrame(tick) }
+      this._perfRaf = requestAnimationFrame(tick)
+      this._perfTimer = setInterval(() => {
+        const stats = pickStats()
+        this.perfStats = {
+          fps: frames,
+          pickMs: stats.lastPickMs === null ? '—' : stats.lastPickMs.toFixed(1),
+          pickKind: stats.lastPickKind,
+          picksPerSec: stats.pickCount - lastPicks,
+        }
+        frames = 0
+        lastPicks = stats.pickCount
+      }, 1000)
     },
     _handleReservoirFrame(frame = {}) {
       const result = this._reservoirResolver.update({
@@ -708,6 +757,9 @@ export default {
     if (this._connectionContextUnsubscribe) this._connectionContextUnsubscribe()
     if (this._gestureUnsubscribe) this._gestureUnsubscribe()
     if (this._gestureActionHandler && this.gesture) this.gesture.offAction(this._gestureActionHandler)
+    if (this._unregisterMapClick) this._unregisterMapClick()
+    if (this._perfRaf) cancelAnimationFrame(this._perfRaf)
+    if (this._perfTimer) clearInterval(this._perfTimer)
     if (this._discoveryTimer) clearTimeout(this._discoveryTimer)
     if (this._cesiumTimer) clearInterval(this._cesiumTimer)
     if (this._gestureToastTimer) clearTimeout(this._gestureToastTimer)
@@ -738,6 +790,21 @@ html, body, #app {
   overflow: hidden;
   font-family: "Microsoft YaHei", sans-serif;
   background: #0a0a0f;
+}
+
+.dashboard-perf-overlay {
+  position: fixed;
+  left: 50%;
+  bottom: 8px;
+  transform: translateX(-50%);
+  z-index: 10030;
+  padding: 3px 10px;
+  border-radius: 4px;
+  background: rgba(6, 14, 26, 0.82);
+  color: #9ff3ff;
+  font: 12px/1.5 monospace;
+  white-space: nowrap;
+  pointer-events: none;
 }
 
 .multimodal-debug-overlay {

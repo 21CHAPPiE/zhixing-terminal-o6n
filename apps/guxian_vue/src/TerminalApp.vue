@@ -44,7 +44,12 @@
           <p v-if="streamingFinal">最终结果：{{ streamingFinal }}</p>
         </section>
         <section class="task-panel" aria-label="任务反馈" aria-live="polite">
-          <p v-if="interaction.thought">理解：{{ interaction.thought }}</p>
+          <p v-if="interaction.thought">思考过程：{{ interaction.thought }}</p>
+          <ol v-if="interaction.plan && interaction.plan.steps" class="plan-steps" aria-label="动作计划">
+            <li v-for="step in interaction.plan.steps" :key="step.index" :class="'plan-' + step.status">
+              {{ step.label }} · {{ step.statusLabel }}
+            </li>
+          </ol>
           <p v-if="interaction.task">任务 {{ interaction.task.taskId }}：{{ interaction.task.summary || interaction.task.state }}</p>
           <div v-if="interaction.confirmation" class="confirm-card">
             <p>{{ interaction.confirmation.humanReadableSummary }}</p>
@@ -106,7 +111,7 @@ export default {
       gesturePointer: false,
       assistant: getAssistantClient(),
       interaction: { protocolReady: false, control: 'offline', audio: 'idle',
-        error: '', task: null, confirmation: null, cursor: null, awaitingReply: false },
+        error: '', task: null, confirmation: null, cursor: null, awaitingReply: false, plan: null },
       buildInfo: {
         appVersion: 'unknown',
         gitCommit: 'unknown',
@@ -329,6 +334,11 @@ h1 { margin: 0; color: #f5fbff; font-size: 56px; font-weight: 700; line-height: 
 .task-panel > p:first-child { color: #9fb4c2; font-size: 22px; }
 .task-panel > p:nth-of-type(2), .task-panel > p:only-of-type { color: #f5fbff; font-size: 32px; }
 .task-panel > button:disabled { display: none; }
+/* Multi-step plan (AGENT_PLAN_ENABLED): one line per step with its status. */
+.task-panel .plan-steps { flex-basis: 100%; margin: 0; padding-left: 1.6em; color: #cfe3ee; font-size: 24px; line-height: 1.5; }
+.task-panel .plan-steps .plan-running, .task-panel .plan-steps .plan-confirming { color: #22d3ee; font-weight: 600; }
+.task-panel .plan-steps .plan-failed, .task-panel .plan-steps .plan-expired, .task-panel .plan-steps .plan-cancelled { color: #fca5a5; }
+.task-panel .plan-steps .plan-skipped { color: #5f7686; }
 button {
   min-height: 56px;
   padding: 10px 28px;

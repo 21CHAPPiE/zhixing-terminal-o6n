@@ -159,6 +159,12 @@
 
 <script>
 import {initCesium, HOME_VIEW} from '../common/js/initCesium'
+import { recordPick } from '../services/dashboardPerf.js'
+import { reservoirCardData } from '../services/reservoirCardData.js'
+
+// 手势指向拾取：命中物体后用 drillPick 收集重叠候选。一个实体最多画出 点/图标/文字 3 个图元，
+// 深度 4 足以越过它看到下一个不同对象（多候选时才需要确认）；原来是 10。
+const POINTER_DRILL_DEPTH = 4
 import SubmergAnalysis from "@/components/submergAnalysis.vue";
 import Prolusion from "@/components/prolusion";
 import leftBoard from "@/components/leftBoard.vue";
@@ -1408,6 +1414,8 @@ export default {
         objectType: target.objectType,
         displayName: target.displayName,
         aliases: ((target.data && target.data.aliases) || []).slice(0, 6),
+        // Same data as the hover card: lets "薛峰水库现在水位多少" be answered without pointing.
+        card: reservoirCardData(target),
       }))
     },
 
@@ -1459,6 +1467,10 @@ export default {
     setReservoirInteractionState(target, { hovered = false, locked = false, selectedTarget = null } = {}) {
       const key = target && (target.key || target.businessId)
       const selectedKey = selectedTarget && (selectedTarget.key || selectedTarget.businessId)
+      // 每个手势帧都会调用；只有悬停/锁定状态变化时才改图标样式，避免每帧重写所有实体
+      const signature = `${key || ''}|${Boolean(hovered)}|${Boolean(locked)}|${selectedKey || ''}|${Object.keys(this.reservoirRegistry).length}`
+      if (signature === this._reservoirStyleSignature) return
+      this._reservoirStyleSignature = signature
       Object.values(this.reservoirRegistry).forEach((entry) => {
         const isSelected = Boolean(selectedKey && entry.key === selectedKey)
         const isHovered = Boolean(key && entry.key === key && hovered)
@@ -1554,9 +1566,16 @@ export default {
         return null
       }
       const position = new Cesium.Cartesian2(localX, localY)
-      const picks = typeof viewer.scene.drillPick === 'function'
-        ? viewer.scene.drillPick(position, 10)
-        : [viewer.scene.pick(position)]
+      // 先普通拾取一次：光标在空白地图上（最常见）只需这一次；命中物体才 drillPick 收集重叠候选
+      const started = performance.now()
+      const top = viewer.scene.pick(position)
+      let picks = Cesium.defined(top) ? [top] : []
+      let pickKind = 'pick'
+      if (picks.length && typeof viewer.scene.drillPick === 'function') {
+        picks = viewer.scene.drillPick(position, POINTER_DRILL_DEPTH) || picks
+        pickKind = 'drillPick'
+      }
+      recordPick(performance.now() - started, pickKind)
       const candidates = []
       const seen = new Set()
       for (const picked of picks || []) {
@@ -1792,8 +1811,37 @@ export default {
     leftDownAction(viewer) {
       let handler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
       handler.setInputAction((movement) => {
+        this.handleMapPick(viewer.scene.pick(movement.position))
+      }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
+      this._mapClickHandler = handler
+    },
+
+    getMapCanvas() {
+      const viewer = this.getCesiumViewer()
+      return viewer && viewer.scene ? viewer.scene.canvas : null
+    },
+
+    // 手势虚拟点击：与真实鼠标点击走同一套拾取（scene.pick）和选中逻辑（handleMapPick）。
+    // Cesium 的 LEFT_CLICK 只由画布上的 pointerdown/pointerup 合成，不响应 DOM click 事件，
+    // 所以不能靠派发 click。clientX/clientY 是页面坐标，这里换算成画布坐标。
+    // targetKey：光标正吸附在某个水库上时传入；按吸附位置拾取不到时用该水库实体（与点中它的效果相同）。
+    simulateMapClick(clientX, clientY, { targetKey = '' } = {}) {
+      const viewer = this.getCesiumViewer()
+      if (!viewer || !viewer.scene || !viewer.scene.canvas) return { handled: false, picked: false }
+      const rect = viewer.scene.canvas.getBoundingClientRect()
+      const position = new Cesium.Cartesian2(clientX - rect.left, clientY - rect.top)
+      let pick = null
+      try { pick = viewer.scene.pick(position) } catch (_) { pick = null }
+      const picked = Boolean(Cesium.defined(pick) && pick.id)
+      if (!picked && targetKey && this.reservoirRegistry[targetKey] && this.reservoirRegistry[targetKey].entity) {
+        pick = { id: this.reservoirRegistry[targetKey].entity }
+      }
+      this.handleMapPick(pick)
+      return { handled: true, picked, usedTarget: !picked && Boolean(pick && pick.id) }
+    },
+
+    handleMapPick(pick) {
         try {
-          let pick = viewer.scene.pick(movement.position);
           if (!Cesium.defined(pick) || !pick.id) return;
 
           // 管线类别（直接挂在 entity 上的 categories 属性）
@@ -1841,7 +1889,6 @@ export default {
         } catch (e) {
           // 点击空白或异常实体时静默处理，避免阻塞后续点击
         }
-      }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
     },
 
     dragEntity(viwer) {

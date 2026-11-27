@@ -1,4 +1,5 @@
 import { resolveTargetedIntent, INTENT_TYPES, isUnlockIntent } from './targetedIntentResolver.js'
+import { reservoirCardData } from './reservoirCardData.js'
 
 function clone(value) {
   if (Array.isArray(value)) return value.map(clone)
@@ -26,6 +27,11 @@ export function createReservoirTargetContext(target, page = {}) {
     id: String(target.businessId || target.id || target.objectId || target.key || ''),
     entityId: target.entityId ? String(target.entityId) : undefined,
     name: target.displayName || target.name || '',
+    // 与手势指向（pointer.update）同一个 objectId，Runtime 用它对上锁定/悬停目标
+    objectId: String(target.objectId || target.entityId || target.businessId || ''),
+    objectType: 'reservoir',
+    // 悬停卡片上显示的同一份数据，供语音回答“这个水库现在什么状态”时使用
+    card: reservoirCardData(target),
     data: clone(target.data || target.businessData || {}),
     page: {
       type: 'cesium',

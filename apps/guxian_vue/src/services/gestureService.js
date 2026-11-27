@@ -130,6 +130,8 @@ export class GestureService {
     this._actionCbs = []   // 支持多个动作回调 (App.vue + SmartOrb.vue 各注册一个)
     this._cesiumViewer = null
     this._cesium3DEnabled = false
+    // 不响应 DOM click 的元素（Cesium 地图画布）：虚拟点击改为调用它注册的处理函数
+    this._clickTargets = []
 
     this._gestureTimer = null
     this._fistLock = false
@@ -1146,6 +1148,18 @@ export class GestureService {
     if (!el) return
     console.log('[Gesture] 点击目标:', el.tagName, el.className, el.id)
 
+    // Cesium 画布只从 pointerdown/pointerup 合成 LEFT_CLICK，派发 DOM click 对地图对象无效；
+    // 光标正下方就是注册过的画布时，交给它自己的拾取/选中逻辑（与真实鼠标点击相同）。
+    const registered = this._clickTargets.find(entry => entry.element === el)
+    if (registered) {
+      try {
+        registered.onClick({ clientX: x, clientY: y, target: el })
+      } catch (e) {
+        console.warn('[Gesture] map click handler error:', e)
+      }
+      return
+    }
+
     // 先尝试磁性吸附目标
     const selector = this._magneticSelectors.join(',')
     let target = selector && typeof el.closest === 'function'
@@ -1170,6 +1184,14 @@ export class GestureService {
   }
 
   setMagnetismSelectors(selectors) { this._magneticSelectors = [...selectors] }
+
+  // element 被虚拟点击时调用 onClick({ clientX, clientY, target })，不再派发 DOM click。
+  registerClickTarget(element, onClick) {
+    if (!element || typeof onClick !== 'function') return () => {}
+    const entry = { element, onClick }
+    this._clickTargets = [...this._clickTargets.filter(item => item.element !== element), entry]
+    return () => { this._clickTargets = this._clickTargets.filter(item => item !== entry) }
+  }
 
   bindCesiumViewer(viewer) { this._cesiumViewer = viewer }
   enable3DControl(bool) { this._cesium3DEnabled = bool }

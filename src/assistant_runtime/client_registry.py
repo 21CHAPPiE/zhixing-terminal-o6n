@@ -27,6 +27,7 @@ class ClientInfo:
     seen_request_ids: Set[str] = field(default_factory=set)
     registered_actions: Set[str] = field(default_factory=set)
     origin: str = ""
+    role: str = ""  # clientRole from the handshake, e.g. local_terminal / business_dashboard
 
     def is_alive(self, timeout: float = CLIENT_TIMEOUT_SECONDS) -> bool:
         return (time.time() - self.last_heartbeat_at) < timeout
@@ -56,9 +57,10 @@ class ClientRegistry:
     def __init__(self):
         self._clients: Dict[str, ClientInfo] = {}  # client_id -> ClientInfo
 
-    def register(self, client_id: str, session_id: str, origin: str = "") -> ClientInfo:
+    def register(self, client_id: str, session_id: str, origin: str = "", role: str = "") -> ClientInfo:
         """注册新客户端连接"""
-        info = ClientInfo(client_id=client_id, session_id=session_id, origin=origin)
+        info = ClientInfo(client_id=client_id, session_id=session_id, origin=origin,
+                          role=str(role or "")[:40])
         self._clients[client_id] = info
         logger.info(f"Client registered: {client_id} (session={session_id})")
         return info
