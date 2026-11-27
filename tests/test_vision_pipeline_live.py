@@ -9,6 +9,8 @@ import cv2
 import pytest
 
 ROOT=Path(__file__).resolve().parents[1]
+if not (ROOT/'tests/test_o6n_live_software_integration.py').exists():
+    pytest.skip('需要原项目的实机联调夹具 tests/test_o6n_live_software_integration.py，不在本仓库中', allow_module_level=True)
 spec=importlib.util.spec_from_file_location('vision_stack_fixture',ROOT/'tests/test_o6n_live_software_integration.py')
 base=importlib.util.module_from_spec(spec);spec.loader.exec_module(base)
 local_stack=base.local_stack

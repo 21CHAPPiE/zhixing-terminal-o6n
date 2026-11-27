@@ -13,6 +13,8 @@ import websockets
 from src.audio_ws_stream import resample_to_int16
 
 ROOT = Path(__file__).resolve().parents[1]
+if not (ROOT/'tests/test_o6n_live_software_integration.py').exists():
+    pytest.skip('需要原项目的实机联调夹具 tests/test_o6n_live_software_integration.py，不在本仓库中', allow_module_level=True)
 spec = importlib.util.spec_from_file_location('o6n_live_fixture', ROOT/'tests/test_o6n_live_software_integration.py')
 base = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(base)
