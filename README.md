@@ -2,7 +2,7 @@
 
 知行终端是运行在此芯 P1（Radxa Orion O6N）上的多模态交互终端：隔空手势、本地流式中文语音识别、云端大模型意图解析，再经动作白名单、参数校验和人工确认后执行业务操作，支持取消、纠正和撤销最近一步操作。界面分为板载触摸屏上的终端页和笔记本浏览器中的业务大屏。项目由 [Multimodal-Smart-Collaborative-Interaction-System](https://github.com/21CHAPPiE/Multimodal-Smart-Collaborative-Interaction-System) 移植而来。
 
-- 智能体能力为**单步白名单工具调用**，没有多轮对话记忆。
+- 智能体以**白名单工具调用**为主：一句话最多拆成 3 步依次执行（每步单独校验和确认），同一终端保留最近 6 轮的文字对话记忆；两项均可通过 `AGENT_PLAN_ENABLED` / `AGENT_MEMORY_ENABLED` 关闭。
 - 生产视觉使用 **CPU MediaPipe**；CIX NPU 只做并行验证，不触发任何动作。
 - **本地流式识别模式下，不向云端大模型上传原始音视频；大模型只接收识别文字和页面上下文。** 音频经浏览器转送本地识别服务，远程浏览器会使音频经过局域网。讯飞云端识别是可选功能，默认关闭。
 
